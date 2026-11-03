@@ -57,7 +57,8 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 	token, err := util.ReadToken(r)
 	if err == nil {
 		// recover previous session
-		if shared.PlayerStore.VerifyTokenName(token, playerName) {
+		player, ok := shared.PlayerStore.GetPlayer(token)
+		if ok && player.Name == util.CleanName(playerName) {
 			dlog.DLog("SESSION RECOVERED")
 			util.Redirect(w, r, "/play/"+url.PathEscape(playerName))
 			return
@@ -94,8 +95,8 @@ func UpdatePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, ok := shared.PlayerStore.NameToToken(playerName)
-	if !ok {
+	token := shared.PlayerStore.NameToToken(playerName)
+	if len(token) == 0 {
 		util.InputError(w, r, util.NOT_FOUND)
 		return
 	}
@@ -154,8 +155,8 @@ func RemovePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, ok := shared.PlayerStore.NameToToken(playerName)
-	if !ok {
+	token := shared.PlayerStore.NameToToken(playerName)
+	if len(token) == 0 {
 		dlog.DLog("invalid name and token")
 		util.InputError(w, r, util.NOT_FOUND)
 		return

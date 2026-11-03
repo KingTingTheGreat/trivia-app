@@ -15,3 +15,7 @@ func HasInvalidChar(s string) bool {
 
 	return !strings.ContainsAny(s, invalidChars)
 }
+
+func CleanName(s string) string {
+	return strings.TrimSpace(strings.ToLower(s))
+}
