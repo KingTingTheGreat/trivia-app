@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 	"trivia-app/dlog"
@@ -40,12 +41,16 @@ type playerStore struct {
 	playerData  map[string]Player
 	playerNames map[string]string
 
-	write        chan any
-	nameToToken  chan NameToToken
-	readOne      chan ReadOne
-	readAll      chan ReadAll
-	resetBuzzers chan bool
-	resetGame    chan bool
+	write chan any
+
+	nameToToken chan NameToToken
+
+	readOne chan ReadOne
+	readAll chan ReadAll
+
+	updatePlayerScreen chan string
+	resetBuzzers       chan bool
+	resetGame          chan bool
 }
 
 type NameToToken struct {
@@ -70,8 +75,10 @@ func (ps *playerStore) Start() {
 			token := ps.playerNames[util.CleanName(input.name)]
 			input.c <- token // will be empty string if not found
 
-		case token := <-ps.readOne:
-			fmt.Println("getting data for player", token)
+		case input := <-ps.readOne:
+			fmt.Println("getting data for player", input.token)
+			p := ps.playerData[input.token]
+			input.c <- p
 
 		case input := <-ps.readAll:
 			var allPlayers []Player
@@ -79,6 +86,25 @@ func (ps *playerStore) Start() {
 				allPlayers = append(allPlayers, player)
 			}
 			input.c <- allPlayers
+
+		case token := <-ps.updatePlayerScreen:
+			p, ok := ps.playerData[token]
+			if !ok {
+				continue
+			}
+
+			var buf bytes.Buffer
+			handlers.RenderComponent(&buf, "player-data.html", handlers.Play{Ready: p.ButtonReady, Score: p.Score, ButtonColor: p.ButtonColor})
+
+			if p.Websocket != nil {
+				err := p.Websocket.WriteMessage(websocket.TextMessage, buf.Bytes())
+				if err != nil {
+					dlog.DLog("error updating player websocket", p.Name, err)
+				}
+
+			} else {
+				dlog.DLog("websocket is nil")
+			}
 
 		case <-ps.resetBuzzers:
 			for token, player := range ps.playerData {
@@ -119,34 +145,19 @@ func (ps *playerStore) Start() {
 	}
 }
 
-func (ps *playerStore) PlayerWS(token string) error {
-	ps.mu.RLock()
-	defer ps.mu.RUnlock()
-
-	p, ok := ps.playerData[token]
-	if !ok {
-		return errors.New("player not found")
-	}
-
-	var buf bytes.Buffer
-	handlers.RenderComponent(&buf, "player-data.html", handlers.Play{Ready: p.ButtonReady, Score: p.Score, ButtonColor: p.ButtonColor})
-
-	if p.Websocket != nil {
-		return p.Websocket.WriteMessage(websocket.TextMessage, buf.Bytes())
-	} else {
-		dlog.DLog("websocket is nil")
-	}
-
-	return nil
+func (ps *playerStore) UpdatePlayerScreen(token string) {
+	ps.updatePlayerScreen <- token
 }
 
 // returns existing player data
 func (ps *playerStore) GetPlayer(token string) (Player, bool) {
 	dlog.DLog("GetPlayer()")
-	ps.mu.RLock()
-	player, ok := ps.playerData[token]
-	ps.mu.RUnlock()
-	dlog.DLog("leaving GetPlayer()")
+
+	c := make(chan Player)
+	ps.readOne <- ReadOne{token, c}
+
+	player := <-c
+	ok := reflect.ValueOf(player).IsZero()
 	return player, ok
 }
 
@@ -317,14 +328,15 @@ func (ps *playerStore) AllPlayers() []Player {
 }
 
 // returns the token for a given player name
-func (ps *playerStore) NameToToken(name string) string {
+func (ps *playerStore) NameToToken(name string) (string, bool) {
 	dlog.DLog("NameToToken()")
 
 	c := make(chan string)
 	ps.nameToToken <- NameToToken{name, c}
 
 	token := <-c
-	return token
+	ok := len(token) > 0
+	return token, ok
 }
 
 func (ps *playerStore) BuzzIn(token, name string) (bool, error) {

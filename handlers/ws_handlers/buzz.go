@@ -96,11 +96,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	}
 
 	log.Println("player score", player.Score)
-	err = shared.PlayerStore.PlayerWS(token)
-	if err != nil {
-		dlog.DLog("error updating player websocket", name)
-		return
-	}
+	shared.PlayerStore.UpdatePlayerScreen(token)
 
 	go func() { shared.LeaderboardChan <- true }()
 

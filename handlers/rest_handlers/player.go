@@ -95,8 +95,8 @@ func UpdatePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := shared.PlayerStore.NameToToken(playerName)
-	if len(token) == 0 {
+	token, ok := shared.PlayerStore.NameToToken(playerName)
+	if !ok {
 		util.InputError(w, r, util.NOT_FOUND)
 		return
 	}
@@ -155,8 +155,8 @@ func RemovePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := shared.PlayerStore.NameToToken(playerName)
-	if len(token) == 0 {
+	token, ok := shared.PlayerStore.NameToToken(playerName)
+	if !ok {
 		dlog.DLog("invalid name and token")
 		util.InputError(w, r, util.NOT_FOUND)
 		return
