@@ -19,17 +19,17 @@ func Buzz(w http.ResponseWriter, r *http.Request) {
 
 	name := util.ReadValue(r, "name")
 
-	success, err := shared.PlayerStore.BuzzIn(token, name)
+	err := shared.PlayerStore.BuzzIn(token, name)
 	if err != nil {
 		dlog.DLog("buzz in error", err.Error())
 		util.Redirect(w, r, "/")
 		return
-	} else if success {
+	} else {
 		go func() { shared.BuzzedInChan <- true }()
 	}
 
 	w.WriteHeader(http.StatusOK)
-	if success {
+	if err == nil {
 		dlog.DLog("successfully buzzed in")
 		w.Write([]byte("success"))
 	} else {

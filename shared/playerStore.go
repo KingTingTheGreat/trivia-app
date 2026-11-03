@@ -339,24 +339,24 @@ func (ps *playerStore) NameToToken(name string) (string, bool) {
 	return token, ok
 }
 
-func (ps *playerStore) BuzzIn(token, name string) (bool, error) {
+func (ps *playerStore) BuzzIn(token, name string) error {
 	dlog.DLog("BuzzIn()")
 	defer dlog.DLog("leaving BuzzIn()")
 	ps.mu.Lock()
 	player, ok := ps.playerData[token]
 	if !ok {
 		ps.mu.Unlock()
-		return false, fmt.Errorf("invalid token")
+		return fmt.Errorf("invalid token")
 	}
 	if player.Name != name {
 		dlog.DLog("incorrect name", player.Name == name, "pName", player.Name, "name", name)
 		ps.mu.Unlock()
-		return false, fmt.Errorf("incorrect name")
+		return fmt.Errorf("incorrect name")
 	}
 	if !player.BuzzedIn.IsZero() {
 		dlog.DLog("already buzzed in")
 		ps.mu.Unlock()
-		return false, nil
+		return nil
 	}
 	ps.mu.Unlock()
 
@@ -365,10 +365,10 @@ func (ps *playerStore) BuzzIn(token, name string) (bool, error) {
 	_, err := ps.PutPlayer(token, UpdatePlayer{BuzzedIn: &now, ButtonReady: &f})
 	if err != nil {
 		dlog.DLog("failed to buzz into player store")
-		return false, nil
+		return nil
 	}
 
-	return true, nil
+	return nil
 }
 
 func (ps *playerStore) ResetBuzzers() {

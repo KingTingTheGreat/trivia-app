@@ -129,14 +129,11 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 				conn.SetReadDeadline(time.Now().Add(util.READ_DEADLINE * time.Second))
 				continue
 			}
-			success, _ := shared.PlayerStore.BuzzIn(token, msg)
-			if msg == name && success {
+			err = shared.PlayerStore.BuzzIn(token, msg)
+			if msg == name && err == nil {
 				// buzz in
 				dlog.DLog(name, "buzzed in")
-				err := shared.PlayerStore.PlayerWS(token)
-				if err != nil {
-					dlog.DLog("error updating player websocket after buzz in", name)
-				}
+				shared.PlayerStore.UpdatePlayerScreen(token)
 
 				go func() { shared.BuzzedInChan <- true }()
 				continue
