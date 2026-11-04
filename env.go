@@ -36,7 +36,7 @@ func GetIP() string {
 		ip = "localhost"
 	}
 
-	if net.ParseIP(ip) != nil {
+	if net.ParseIP(ip) != nil || ip == "localhost" {
 		ip = net.JoinHostPort(ip, "8080")
 		if !strings.HasPrefix(ip, "http://") && !strings.HasPrefix(ip, "https://") {
 			ip = "http://" + ip
