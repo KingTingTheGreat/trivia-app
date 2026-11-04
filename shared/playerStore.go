@@ -16,23 +16,21 @@ import (
 )
 
 type Player struct {
-	CleanName        string
-	Name             string
-	Score            int
-	ButtonReady      bool
-	ButtonColor      string
-	CorrectQuestions []string
-	LastUpdate       time.Time
-	BuzzedIn         time.Time
-	Websocket        *websocket.Conn
-	WsClose          chan bool
+	CleanName   string
+	Name        string
+	Score       int
+	ButtonReady bool
+	ButtonColor string
+	LastUpdate  time.Time
+	BuzzedIn    time.Time
+	Websocket   *websocket.Conn
+	WsClose     chan bool
 }
 
 type UpdatePlayer struct {
 	ScoreDiff   *int
 	ButtonReady *bool
 	LastUpdate  *time.Time
-	BuzzedIn    *time.Time
 	Websocket   *websocket.Conn
 }
 
@@ -41,21 +39,23 @@ type playerStore struct {
 	playerData  map[string]Player
 	playerNames map[string]string
 
-	write chan any
-
-	nameToToken chan NameToToken
-
-	readOne chan ReadOne
-	readAll chan ReadAll
-
-	updatePlayerScreen chan string
-	resetBuzzers       chan bool
-	resetGame          chan bool
+	actionChan chan any
 }
 
+// input types for actionChan
 type NameToToken struct {
 	name string
 	c    chan<- string
+}
+type BuzzIn struct {
+	token string
+	name  string
+	c     chan<- error
+}
+type CreateOne struct {
+	name string
+	c    chan<- string
+	e    chan<- error
 }
 type ReadOne struct {
 	token string
@@ -64,31 +64,81 @@ type ReadOne struct {
 type ReadAll struct {
 	c chan<- []Player
 }
+type UpdatePlayerScreen struct {
+	token string
+}
+type ResetBuzzers struct{}
+type ResetGame struct{}
 
 func (ps *playerStore) Start() {
 	for {
-		select {
-		case data := <-ps.write:
-			fmt.Println("writing data", data)
-
-		case input := <-ps.nameToToken:
+		rawInput := <-ps.actionChan
+		switch input := rawInput.(type) {
+		case NameToToken:
 			token := ps.playerNames[util.CleanName(input.name)]
-			input.c <- token // will be empty string if not found
+			input.c <- token
 
-		case input := <-ps.readOne:
+		case BuzzIn:
+			player, ok := ps.playerData[input.token]
+			if !ok || player.Name != input.name {
+				input.c <- errors.New("invalid token or name")
+			} else if !player.BuzzedIn.IsZero() {
+				dlog.DLog("already buzzed in")
+				input.c <- nil
+			} else {
+				player.BuzzedIn = time.Now()
+				player.ButtonReady = false
+				ps.playerData[input.token] = player
+
+				input.c <- nil
+			}
+
+		case CreateOne:
+			name := util.CleanName(input.name)
+			if input.name == "" {
+				input.e <- errors.New("no player name provided")
+			} else if util.HasInvalidChar(name) {
+				input.e <- errors.New("name can only contain characters a-Z, 0-9, -, and _")
+			} else if ps.playerNames[name] != "" {
+				input.e <- errors.New("a player with this name already exists")
+			} else {
+				token := uuid.New().String()
+				for _, ok := ps.playerData[token]; ok; {
+					token = uuid.New().String()
+				}
+				player := Player{
+					CleanName:   name,
+					Name:        input.name,
+					Score:       0,
+					ButtonReady: true,
+					ButtonColor: util.RandomTwColor(),
+					LastUpdate:  time.Now(),
+					BuzzedIn:    time.Time{},
+					Websocket:   nil,
+					WsClose:     make(chan bool, 1),
+				}
+
+				ps.playerData[token] = player
+				ps.playerNames[name] = token
+
+				dlog.DLog("Number of players:", len(ps.playerData))
+				input.c <- token
+			}
+
+		case ReadOne:
 			fmt.Println("getting data for player", input.token)
 			p := ps.playerData[input.token]
 			input.c <- p
 
-		case input := <-ps.readAll:
+		case ReadAll:
 			var allPlayers []Player
 			for _, player := range ps.playerData {
 				allPlayers = append(allPlayers, player)
 			}
 			input.c <- allPlayers
 
-		case token := <-ps.updatePlayerScreen:
-			p, ok := ps.playerData[token]
+		case UpdatePlayerScreen:
+			p, ok := ps.playerData[input.token]
 			if !ok {
 				continue
 			}
@@ -106,7 +156,7 @@ func (ps *playerStore) Start() {
 				dlog.DLog("websocket is nil")
 			}
 
-		case <-ps.resetBuzzers:
+		case ResetBuzzers:
 			for token, player := range ps.playerData {
 				// update vars
 				player.ButtonReady = true
@@ -132,7 +182,7 @@ func (ps *playerStore) Start() {
 				ps.playerData[token] = player
 			}
 
-		case <-ps.resetGame:
+		case ResetGame:
 			// close websocket connections
 			for _, player := range ps.playerData {
 				player.WsClose <- true
@@ -146,7 +196,7 @@ func (ps *playerStore) Start() {
 }
 
 func (ps *playerStore) UpdatePlayerScreen(token string) {
-	ps.updatePlayerScreen <- token
+	ps.actionChan <- UpdatePlayerScreen{token}
 }
 
 // returns existing player data
@@ -154,53 +204,27 @@ func (ps *playerStore) GetPlayer(token string) (Player, bool) {
 	dlog.DLog("GetPlayer()")
 
 	c := make(chan Player)
-	ps.readOne <- ReadOne{token, c}
+	ps.actionChan <- ReadOne{token, c}
 
 	player := <-c
-	ok := reflect.ValueOf(player).IsZero()
+	ok := !reflect.ValueOf(player).IsZero()
 	return player, ok
 }
 
 // creates a new player and returns the token
-func (ps *playerStore) InsertPlayer(playerName string) (string, error) {
-	cleanName := util.CleanName(playerName)
-	if playerName == "" || cleanName == "" {
-		return "", errors.New("no player name provided")
-	}
-
+func (ps *playerStore) InsertPlayer(name string) (string, error) {
 	dlog.DLog("InsertPlayer()")
-	defer dlog.DLog("leaving InsertPlayer()")
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
 
-	if ps.playerNames[cleanName] != "" {
-		dlog.DLog(ps.playerData[ps.playerNames[cleanName]])
-		return "", errors.New("a player with this name already exists")
+	c := make(chan string)
+	e := make(chan error)
+	ps.actionChan <- CreateOne{name, c, e}
+
+	select {
+	case token := <-c:
+		return token, nil
+	case err := <-e:
+		return "", err
 	}
-
-	token := uuid.New().String()
-	for _, ok := ps.playerData[token]; ok; {
-		token = uuid.New().String()
-	}
-
-	player := Player{
-		CleanName:        cleanName,
-		Name:             playerName,
-		Score:            0,
-		ButtonReady:      true,
-		ButtonColor:      util.RandomTwColor(),
-		CorrectQuestions: make([]string, 0),
-		LastUpdate:       time.Now(),
-		BuzzedIn:         time.Time{},
-		Websocket:        nil,
-		WsClose:          make(chan bool, 1),
-	}
-
-	ps.playerData[token] = player
-	ps.playerNames[cleanName] = token
-
-	dlog.DLog("Number of players:", len(ps.playerData))
-	return token, nil
 }
 
 // updates an existing player
@@ -227,9 +251,6 @@ func (ps *playerStore) PutPlayer(token string, playerUpdates UpdatePlayer) (Play
 	}
 	if playerUpdates.LastUpdate != nil {
 		player.LastUpdate = *playerUpdates.LastUpdate
-	}
-	if playerUpdates.BuzzedIn != nil {
-		player.BuzzedIn = *playerUpdates.BuzzedIn
 	}
 	if playerUpdates.Websocket != nil {
 		dlog.DLog("updating player with websocket")
@@ -321,7 +342,7 @@ func (ps *playerStore) AllPlayers() []Player {
 	dlog.DLog("AllPlayers()")
 
 	c := make(chan []Player)
-	ps.readAll <- ReadAll{c}
+	ps.actionChan <- ReadAll{c}
 
 	allPlayers := <-c
 	return allPlayers
@@ -332,53 +353,31 @@ func (ps *playerStore) NameToToken(name string) (string, bool) {
 	dlog.DLog("NameToToken()")
 
 	c := make(chan string)
-	ps.nameToToken <- NameToToken{name, c}
+	ps.actionChan <- NameToToken{name, c}
 
 	token := <-c
-	ok := len(token) > 0
+	ok := len(token) > 0 // will be empty string if not found
 	return token, ok
 }
 
 func (ps *playerStore) BuzzIn(token, name string) error {
 	dlog.DLog("BuzzIn()")
-	defer dlog.DLog("leaving BuzzIn()")
-	ps.mu.Lock()
-	player, ok := ps.playerData[token]
-	if !ok {
-		ps.mu.Unlock()
-		return fmt.Errorf("invalid token")
-	}
-	if player.Name != name {
-		dlog.DLog("incorrect name", player.Name == name, "pName", player.Name, "name", name)
-		ps.mu.Unlock()
-		return fmt.Errorf("incorrect name")
-	}
-	if !player.BuzzedIn.IsZero() {
-		dlog.DLog("already buzzed in")
-		ps.mu.Unlock()
-		return nil
-	}
-	ps.mu.Unlock()
 
-	now := time.Now()
-	f := false
-	_, err := ps.PutPlayer(token, UpdatePlayer{BuzzedIn: &now, ButtonReady: &f})
-	if err != nil {
-		dlog.DLog("failed to buzz into player store")
-		return nil
-	}
+	c := make(chan error)
+	ps.actionChan <- BuzzIn{token, name, c}
 
-	return nil
+	err := <-c
+	return err
 }
 
 func (ps *playerStore) ResetBuzzers() {
 	dlog.DLog("ResetBuzzers()")
-	ps.resetBuzzers <- true
+	ps.actionChan <- ResetBuzzers{}
 }
 
 func (ps *playerStore) ResetGame() {
 	dlog.DLog("ResetGame()")
-	ps.resetGame <- true
+	ps.actionChan <- ResetGame{}
 }
 
 var PlayerStore playerStore = playerStore{
@@ -386,10 +385,5 @@ var PlayerStore playerStore = playerStore{
 	playerData:  make(map[string]Player),
 	playerNames: make(map[string]string),
 
-	write:        make(chan any),
-	nameToToken:  make(chan NameToToken),
-	readOne:      make(chan ReadOne),
-	readAll:      make(chan ReadAll),
-	resetBuzzers: make(chan bool),
-	resetGame:    make(chan bool),
+	actionChan: make(chan any, 50),
 }
