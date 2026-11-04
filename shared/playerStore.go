@@ -74,6 +74,10 @@ type UpdateWS struct {
 	setNil bool
 	e      chan<- error
 }
+type DeleteOne struct {
+	token string
+	e     chan<- error
+}
 type UpdatePlayerScreen struct {
 	token string
 }
@@ -197,6 +201,23 @@ func (ps *playerStore) Start() {
 				ps.playerData[input.token] = player
 			}
 
+			input.e <- nil
+
+		case DeleteOne:
+			var player Player
+			var ok bool
+			if player, ok = ps.playerData[input.token]; !ok {
+				input.e <- errors.New("player not found")
+				continue
+			}
+
+			if player.Websocket != nil {
+				go func() { player.WsClose <- true }()
+			}
+
+			dlog.DLog("deleting player from store", player.Name)
+			delete(ps.playerData, input.token)
+			delete(ps.playerNames, player.CleanName)
 			input.e <- nil
 
 		case UpdatePlayerScreen:
@@ -336,23 +357,11 @@ func (ps *playerStore) SetPlayerWS(token string, ws *websocket.Conn, setNil bool
 // deletes the player
 func (ps *playerStore) DeletePlayer(token string) error {
 	dlog.DLog("DeletePlayer()")
-	defer dlog.DLog("leaving DeletePlayer()")
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
-	var player Player
-	var ok bool
-	if player, ok = ps.playerData[token]; !ok {
-		return errors.New("player not found")
-	}
+	e := make(chan error)
+	ps.actionChan <- DeleteOne{token, e}
 
-	if player.Websocket != nil {
-		player.WsClose <- true
-	}
-
-	dlog.DLog("deleting player from store")
-	delete(ps.playerData, token)
-	delete(ps.playerNames, player.CleanName)
-	return nil
+	err := <-e
+	return err
 }
 
 // returns a list of all players
