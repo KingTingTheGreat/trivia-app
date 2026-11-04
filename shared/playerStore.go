@@ -235,7 +235,7 @@ func (ps *playerStore) Start() {
 					// TODO: FIX THIS ERROR HANDLING. probably causes error with wshandler if ws already closed
 					if err != nil {
 						dlog.DLog("error reseting buzzer")
-						player.WsClose <- true
+						go func() { player.WsClose <- true }()
 					}
 				} else {
 					dlog.DLog("websocket is nil")
@@ -247,7 +247,7 @@ func (ps *playerStore) Start() {
 		case ResetGame:
 			// close websocket connections
 			for _, player := range ps.playerData {
-				player.WsClose <- true
+				go func() { player.WsClose <- true }()
 			}
 
 			// reset player data and names/tokens
