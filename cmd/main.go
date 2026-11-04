@@ -22,6 +22,8 @@ func main() {
 	go ws_handlers.BroadcastBuzzedIn()
 	go ws_handlers.BroadcastPlayerList()
 
+	go shared.PlayerStore.Start()
+
 	server := server.Server()
 	log.Println("running at " + handlers.QrCodeObj.Content)
 	server.ListenAndServe()
