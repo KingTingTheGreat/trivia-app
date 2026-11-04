@@ -2,7 +2,6 @@ package ws_handlers
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,7 +59,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	dlog.DLog("websocketHandler()")
 	defer func(conn *websocket.Conn) {
 		dlog.DLog("closing websocket", player.Name)
-		shared.PlayerStore.NilPlayerWS(token, conn)
+		shared.PlayerStore.SetPlayerWS(token, conn, true)
 		err := conn.Close()
 		if err != nil {
 			dlog.DLog("error closing websocket connection")
@@ -89,13 +88,12 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	}
 
 	// update player store entry with websocket
-	player, err = shared.PlayerStore.PutPlayer(token, shared.UpdatePlayer{Websocket: conn})
+	err = shared.PlayerStore.SetPlayerWS(token, conn, false)
 	if err != nil {
 		dlog.DLog("race condition!!!")
 		return
 	}
 
-	log.Println("player score", player.Score)
 	shared.PlayerStore.UpdatePlayerScreen(token)
 
 	go func() { shared.LeaderboardChan <- true }()

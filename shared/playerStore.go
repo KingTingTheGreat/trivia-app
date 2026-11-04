@@ -31,7 +31,6 @@ type UpdatePlayer struct {
 	ScoreDiff   *int
 	ButtonReady *bool
 	LastUpdate  *time.Time
-	Websocket   *websocket.Conn
 }
 
 type playerStore struct {
@@ -63,6 +62,17 @@ type ReadOne struct {
 }
 type ReadAll struct {
 	c chan<- []Player
+}
+type UpdateOne struct {
+	token   string
+	updates UpdatePlayer
+	e       chan<- error
+}
+type UpdateWS struct {
+	token  string
+	ws     *websocket.Conn
+	setNil bool
+	e      chan<- error
 }
 type UpdatePlayerScreen struct {
 	token string
@@ -136,6 +146,58 @@ func (ps *playerStore) Start() {
 				allPlayers = append(allPlayers, player)
 			}
 			input.c <- allPlayers
+
+		case UpdateOne:
+			var player Player
+			var ok bool
+			// check this player exists
+			if player, ok = ps.playerData[input.token]; !ok {
+				dlog.DLog("player not found")
+				input.e <- errors.New("player not found")
+				continue
+			}
+
+			// update the player attributes
+			if input.updates.ScoreDiff != nil {
+				player.Score += *input.updates.ScoreDiff
+			}
+			if input.updates.ButtonReady != nil {
+				player.ButtonReady = *input.updates.ButtonReady
+			}
+			if input.updates.LastUpdate != nil {
+				player.LastUpdate = *input.updates.LastUpdate
+			}
+
+			player.LastUpdate = time.Now()
+			ps.playerData[input.token] = player
+
+			input.e <- nil
+
+		case UpdateWS:
+			var player Player
+			var ok bool
+			// check this player exists
+			if player, ok = ps.playerData[input.token]; !ok {
+				dlog.DLog("player not found")
+				input.e <- errors.New("player not found")
+				continue
+			}
+
+			if player.Websocket == input.ws && input.setNil {
+				player.Websocket = nil
+				ps.playerData[input.token] = player
+			} else {
+				dlog.DLog("updating player with new websocket", player.Name)
+				if player.Websocket != nil {
+					// TODO close websocket here instead of goroutine. goroutine will not work
+					go func() { player.WsClose <- true }()
+				}
+
+				player.Websocket = input.ws
+				ps.playerData[input.token] = player
+			}
+
+			input.e <- nil
 
 		case UpdatePlayerScreen:
 			p, ok := ps.playerData[input.token]
@@ -228,47 +290,14 @@ func (ps *playerStore) InsertPlayer(name string) (string, error) {
 }
 
 // updates an existing player
-func (ps *playerStore) PutPlayer(token string, playerUpdates UpdatePlayer) (Player, error) {
+func (ps *playerStore) PutPlayer(token string, updates UpdatePlayer) error {
 	dlog.DLog("PutPlayer()")
-	defer dlog.DLog("leaving PutPlayer()")
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
 
-	var player Player
-	var ok bool
-	// check this player exists
-	if player, ok = ps.playerData[token]; !ok {
-		dlog.DLog("player not found")
-		return Player{}, errors.New("player not found")
-	}
+	e := make(chan error)
+	ps.actionChan <- UpdateOne{token, updates, e}
 
-	// update the player attributes
-	if playerUpdates.ScoreDiff != nil {
-		player.Score += *playerUpdates.ScoreDiff
-	}
-	if playerUpdates.ButtonReady != nil {
-		player.ButtonReady = *playerUpdates.ButtonReady
-	}
-	if playerUpdates.LastUpdate != nil {
-		player.LastUpdate = *playerUpdates.LastUpdate
-	}
-	if playerUpdates.Websocket != nil {
-		dlog.DLog("updating player with websocket")
-		if player.Websocket != nil {
-			ps.mu.Unlock()
-			// dlog.DLog("CLOSING EXISTING WEBSOCKET")
-			player.WsClose <- true
-			ps.mu.Lock()
-			// } else {
-			// dlog.DLog("NO EXISTING WEBSOCKET :)")
-		}
-		player.Websocket = playerUpdates.Websocket
-	}
-
-	player.LastUpdate = time.Now()
-	ps.playerData[token] = player
-
-	return player, nil
+	err := <-e
+	return err
 }
 
 // updates an existing player's score to 0
@@ -293,26 +322,15 @@ func (ps *playerStore) ZeroPlayer(token string) error {
 	return nil
 }
 
-func (ps *playerStore) NilPlayerWS(token string, ws *websocket.Conn) error {
-	dlog.DLog("NilPlayerWS()")
-	defer dlog.DLog("leaving NilPlayerWS()")
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
+// only nils if ws is the current websocket connection and setNil is true
+func (ps *playerStore) SetPlayerWS(token string, ws *websocket.Conn, setNil bool) error {
+	dlog.DLog("SetPlayerWS()")
 
-	var player Player
-	var ok bool
-	// check this player exists
-	if player, ok = ps.playerData[token]; !ok {
-		dlog.DLog("player not found")
-		return errors.New("player not found")
-	}
+	e := make(chan error)
+	ps.actionChan <- UpdateWS{token, ws, setNil, e}
 
-	if player.Websocket == ws {
-		player.Websocket = nil
-		ps.playerData[token] = player
-	}
-
-	return nil
+	err := <-e
+	return err
 }
 
 // deletes the player
