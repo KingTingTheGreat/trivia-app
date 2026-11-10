@@ -98,7 +98,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 
 	go func() { shared.LeaderboardChan <- true }()
 
-	killChan := make(chan bool)
+	killChan := make(chan bool, 1)
 	readFunc := func() {
 		defer func() { dlog.DLog("ending readFunc", player.Name); killChan <- true }()
 		conn.SetReadDeadline(time.Now().Add(util.READ_DEADLINE * time.Second))

@@ -190,11 +190,12 @@ func (ps *playerStore) Start() {
 			if player.Websocket == input.ws && input.setNil {
 				player.Websocket = nil
 				ps.playerData[input.token] = player
-			} else {
+			} else if player.Websocket != input.ws && !input.setNil {
 				dlog.DLog("updating player with new websocket", player.Name)
 				if player.Websocket != nil {
 					// TODO close websocket here instead of goroutine. goroutine will not work
-					go func() { player.WsClose <- true }()
+					player.Websocket.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4000, "replaced"), time.Now().Add(time.Second))
+					player.Websocket.Close()
 				}
 
 				player.Websocket = input.ws
