@@ -32,6 +32,7 @@ func Router() *http.ServeMux {
 	router.HandleFunc("GET /health", rest_handlers.Health)
 
 	// player flow, create and buzz
+	router.HandleFunc("GET /player", rest_handlers.GetPlayer)
 	router.HandleFunc("POST /player", rest_handlers.PostNewPlayer)
 	if shared.ReactiveBuzzers() {
 		router.HandleFunc("/buzz", ws_handlers.BuzzWS)
@@ -40,7 +41,7 @@ func Router() *http.ServeMux {
 	}
 
 	// game controls
-	router.HandleFunc("GET /control", page_handlers.Control)
+	router.HandleFunc("GET /admin", page_handlers.Admin)
 	router.HandleFunc("POST /auth/reset-buzzers", rest_handlers.ResetBuzzers)
 	router.HandleFunc("POST /auth/reset-game", rest_handlers.ResetGame)
 	router.HandleFunc("PUT /auth/player", rest_handlers.UpdatePlayer)
