@@ -27,6 +27,15 @@ if (window.location.pathname.startsWith("/play")) {
   //   handleWSCloseAndError();
   // });
 
+  document.addEventListener("htmx:wsOpen", (e) => {
+    e.detail.event.currentTarget.send(
+      JSON.stringify({
+        name: "",
+        HEADERS: { "HX-Current-URL": window.location.href },
+      }),
+    );
+  });
+
   document.addEventListener("htmx:wsBeforeMessage", () => {
     console.log("buzzing in");
   });

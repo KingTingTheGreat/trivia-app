@@ -1,7 +1,6 @@
 package ws_handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -65,17 +64,18 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 			dlog.DLog("error closing websocket connection")
 		}
 	}(conn)
-	var body util.WSMsg
 
 	dlog.DLog("reading message")
-	// first message is used to verify player, not buzz in
+	// first message is used to verify player, not buzz in.
+	// deadline so a client that never sends it can't hold the connection open
+	conn.SetReadDeadline(time.Now().Add(util.PONG_WAIT))
 	_, p, err := conn.ReadMessage()
 	if err != nil {
 		dlog.DLog("could not read from websocket")
 		return
 	}
 
-	err = json.Unmarshal(p, &body)
+	body, err := util.ParseWSMsg(p)
 	if err != nil {
 		dlog.DLog("error decoding message from websocket", string(p))
 		return
@@ -98,10 +98,13 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 
 	go func() { shared.LeaderboardChan <- true }()
 
+	// server pings; browser pongs extend the read deadline
+	stopHeartbeat := util.StartHeartbeat(conn)
+	defer stopHeartbeat()
+
 	killChan := make(chan bool, 1)
 	readFunc := func() {
 		defer func() { dlog.DLog("ending readFunc", player.Name); killChan <- true }()
-		conn.SetReadDeadline(time.Now().Add(util.READ_DEADLINE * time.Second))
 		for {
 			dlog.DLog("buzz ws loop")
 
@@ -111,22 +114,14 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 				dlog.DLog("websocket reading error: ", player.Name, err.Error())
 				return
 			}
-			err = json.Unmarshal(p, &body)
+			body, err := util.ParseWSMsg(p)
 			if err != nil {
 				dlog.DLog("error unmarshaling from ws", player.Name, err.Error())
-				// return
 				continue
 			}
 			msg := body.Name
 			dlog.DLog("websocket message:", name, msg)
 
-			if msg == "\x1F" {
-				// ping-pong
-				dlog.DLog(name, "keeping websocket alive")
-				conn.WriteMessage(websocket.TextMessage, []byte("\x1F"))
-				conn.SetReadDeadline(time.Now().Add(util.READ_DEADLINE * time.Second))
-				continue
-			}
 			err = shared.PlayerStore.BuzzIn(token, msg)
 			if msg == name && err == nil {
 				// buzz in

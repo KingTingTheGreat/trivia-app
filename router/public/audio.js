@@ -7,8 +7,7 @@ if (["/admin", "/buzzed-in", "/game"].includes(window.location.pathname)) {
     if (
       !e.detail.elt["htmx-internal-data"].webSocket.socket.url.endsWith(
         "/buzzed-in-ws",
-      ) ||
-      e.detail.message === "\x1F"
+      )
     ) {
       return;
     }

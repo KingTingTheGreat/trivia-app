@@ -58,7 +58,7 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		// recover previous session
 		player, ok := shared.PlayerStore.GetPlayer(token)
-		if ok && player.Name == util.CleanName(playerName) {
+		if ok && player.CleanName == util.CleanName(playerName) {
 			dlog.DLog("SESSION RECOVERED")
 			util.Redirect(w, r, "/play/"+url.PathEscape(playerName))
 			return

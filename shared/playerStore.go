@@ -292,6 +292,7 @@ func (ps *playerStore) GetPlayer(token string) (Player, bool) {
 
 	player := <-c
 	ok := !reflect.ValueOf(player).IsZero()
+	dlog.DLog("got player", player, ok)
 	return player, ok
 }
 

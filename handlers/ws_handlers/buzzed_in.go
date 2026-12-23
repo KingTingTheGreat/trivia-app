@@ -73,7 +73,7 @@ func MakeBuzzedIn() []TableRow {
 		buzzedIn = append(buzzedIn, TableRow{
 			Place:    len(buzzedIn) + 1,
 			Name:     player.Name,
-			Data:     player.BuzzedIn.Format("03:04:05.0 PM"),
+			Data:     player.BuzzedIn.Format("3:04:05.000 PM"),
 			DataDesc: "Buzzed In At",
 			Icon:     false,
 			Color:    "",

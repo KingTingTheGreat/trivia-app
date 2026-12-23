@@ -385,9 +385,6 @@
   .\[appearance\:textfield\] {
     appearance: textfield;
   }
-  .appearance-none {
-    appearance: none;
-  }
   .flex-col {
     flex-direction: column;
   }
