@@ -117,9 +117,13 @@ func (ps *playerStore) Start() {
 				input.e <- errors.New("a player with this name already exists")
 			} else {
 				token := uuid.New().String()
-				for _, ok := ps.playerData[token]; ok; {
+				for {
+					if _, taken := ps.playerData[token]; !taken {
+						break
+					}
 					token = uuid.New().String()
 				}
+
 				player := Player{
 					CleanName:   name,
 					Name:        input.name,
