@@ -1,6 +1,7 @@
 package util
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,10 @@ func TestHasInvalidChar(t *testing.T) {
 		{"newline", "a\nb", true},
 		{"tab", "a\tb", true},
 		{"empty", "", true},
+		{"exactly the limit", strings.Repeat("a", MAX_NAME_LEN), false},
+		{"first and last name at the limit", strings.Repeat("a", 14) + " " + strings.Repeat("b", 15), false},
+		{"one over the limit", strings.Repeat("a", MAX_NAME_LEN+1), true},
+		{"very long", strings.Repeat("a", 5000), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,6 +59,12 @@ func TestNameRuleMentionsEveryAllowedKind(t *testing.T) {
 		if !strings.Contains(NAME_RULE, want) {
 			t.Errorf("NAME_RULE %q does not mention %q", NAME_RULE, want)
 		}
+	}
+}
+
+func TestNameRuleStatesTheCharacterLimit(t *testing.T) {
+	if want := fmt.Sprintf("max %d characters", MAX_NAME_LEN); !strings.Contains(NAME_RULE, want) {
+		t.Errorf("NAME_RULE %q does not contain %q", NAME_RULE, want)
 	}
 }
 

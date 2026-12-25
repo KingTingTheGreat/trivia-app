@@ -1,6 +1,7 @@
 package util
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,7 +11,7 @@ import (
 func TestWriteToken(t *testing.T) {
 	rec := httptest.NewRecorder()
 	before := time.Now()
-	WriteToken(rec, "abc-123")
+	WriteToken(rec, httptest.NewRequest("GET", "/", nil), "abc-123")
 
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
@@ -54,7 +55,7 @@ func TestReadToken(t *testing.T) {
 
 func TestTokenRoundTrip(t *testing.T) {
 	rec := httptest.NewRecorder()
-	WriteToken(rec, "round-trip")
+	WriteToken(rec, httptest.NewRequest("GET", "/", nil), "round-trip")
 
 	r := httptest.NewRequest("GET", "/", nil)
 	for _, c := range rec.Result().Cookies() {
@@ -64,4 +65,42 @@ func TestTokenRoundTrip(t *testing.T) {
 	if err != nil || got != "round-trip" {
 		t.Errorf("ReadToken = (%q, %v)", got, err)
 	}
+}
+
+func TestWriteToken_CookieFlags(t *testing.T) {
+	cookie := func(r *http.Request) *http.Cookie {
+		rec := httptest.NewRecorder()
+		WriteToken(rec, r, "tok")
+		return rec.Result().Cookies()[0]
+	}
+
+	t.Run("plain http", func(t *testing.T) {
+		c := cookie(httptest.NewRequest("GET", "/", nil))
+		if !c.HttpOnly {
+			t.Error("cookie is not HttpOnly")
+		}
+		if c.SameSite != http.SameSiteLaxMode {
+			t.Errorf("SameSite = %v, want Lax", c.SameSite)
+		}
+		if c.Path != "/" {
+			t.Errorf("Path = %q, want /", c.Path)
+		}
+		if c.Secure {
+			t.Error("cookie is Secure over plain http; browsers would drop it on a LAN")
+		}
+	})
+	t.Run("tls", func(t *testing.T) {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.TLS = &tls.ConnectionState{}
+		if !cookie(r).Secure {
+			t.Error("cookie not Secure over tls")
+		}
+	})
+	t.Run("behind a tls proxy", func(t *testing.T) {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		if !cookie(r).Secure {
+			t.Error("cookie not Secure behind an https proxy")
+		}
+	})
 }

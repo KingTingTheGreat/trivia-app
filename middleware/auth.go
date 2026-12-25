@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"strings"
 	"trivia-app/dlog"
@@ -30,8 +31,8 @@ func Auth(next http.Handler) http.Handler {
 				w.Write([]byte("password is required"))
 			}
 			return
-		} else if password != shared.Password {
-			dlog.DLog("unauthorized", "input", password, "stored", shared.Password)
+		} else if subtle.ConstantTimeCompare([]byte(password), []byte(shared.Password)) != 1 {
+			dlog.DLog("unauthorized")
 			if util.RequestedHTMX(r) {
 				handlers.RenderComponent(w, "error-message.html", util.ErrorData{
 					Error: "incorrect password",

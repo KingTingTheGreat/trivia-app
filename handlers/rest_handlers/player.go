@@ -79,7 +79,7 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 		shared.LeaderboardChan <- true
 	}()
 
-	util.WriteToken(w, token)
+	util.WriteToken(w, r, token)
 
 	dlog.DLog("created new player")
 	util.Redirect(w, r, "/play/"+url.PathEscape(playerName))

@@ -12,6 +12,19 @@ func Logger(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 
-		log.Println(r.Method, r.URL, time.Since(start))
+		log.Println(r.Method, redactedURL(r), time.Since(start))
 	})
+}
+
+// redactedURL is the request url with any password query value masked, so a password sent in
+// the url by mistake (the server rejects it, but the attempt still shows up here) is not logged.
+func redactedURL(r *http.Request) string {
+	if !r.URL.Query().Has("password") {
+		return r.URL.String()
+	}
+	u := *r.URL
+	q := u.Query()
+	q.Set("password", "REDACTED")
+	u.RawQuery = q.Encode()
+	return u.String()
 }

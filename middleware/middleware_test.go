@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"bytes"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -324,5 +326,20 @@ func TestLogger_PassesThroughAndPreservesResponse(t *testing.T) {
 	Logger(h).ServeHTTP(rec, httptest.NewRequest("GET", "/public/x.js", nil))
 	if !h.called || rec.Code != http.StatusTeapot || rec.Body.String() != "reached" {
 		t.Errorf("called=%v code=%d body=%q", h.called, rec.Code, rec.Body.String())
+	}
+}
+
+func TestLogger_RedactsPasswordInURL(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	Logger(&okHandler{}).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("DELETE", "/auth/player?name=bob&password=hunter2", nil))
+	out := buf.String()
+	if strings.Contains(out, "hunter2") {
+		t.Errorf("log leaks the password: %q", out)
+	}
+	if !strings.Contains(out, "name=bob") {
+		t.Errorf("log lost the other params: %q", out)
 	}
 }

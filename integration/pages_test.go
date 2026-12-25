@@ -256,3 +256,39 @@ func TestAdminQueryStringPasswordRejected(t *testing.T) {
 		t.Fatalf("status = %d, body %q, want 401", res.Code, res.Body)
 	}
 }
+
+func TestJoinRejectsTooLongNameAndShowsLimit(t *testing.T) {
+	a := newApp(t)
+	res := a.newClient().join(strings.Repeat("a", 31))
+	if res.Header.Get("HX-Location") != "" {
+		t.Fatalf("a 31 character name was accepted")
+	}
+	if !strings.Contains(res.Body, "max 30 characters") {
+		t.Errorf("body %q does not state the character limit", res.Body)
+	}
+	if res := a.newClient().join(strings.Repeat("a", 15) + " " + strings.Repeat("b", 14)); res.Header.Get("HX-Location") == "" {
+		t.Errorf("a 30 character name was rejected: %q", res.Body)
+	}
+}
+
+func TestJoinCookieIsHttpOnlyAndSameSite(t *testing.T) {
+	a := newApp(t)
+	// the client's cookie jar drops attributes, so read the raw Set-Cookie header
+	res := a.newClient().join("Cookie Monster")
+	sc := res.Header.Get("Set-Cookie")
+	for _, want := range []string{"HttpOnly", "SameSite=Lax", "Path=/"} {
+		if !strings.Contains(sc, want) {
+			t.Errorf("Set-Cookie %q does not contain %q", sc, want)
+		}
+	}
+	if strings.Contains(sc, "Secure") {
+		t.Errorf("Set-Cookie %q is Secure over plain http", sc)
+	}
+}
+
+func TestHomeNameInputHasMaxlength(t *testing.T) {
+	res := newApp(t).newClient().get("/")
+	if !strings.Contains(res.Body, `maxlength="30"`) {
+		t.Error("name input has no maxlength")
+	}
+}
