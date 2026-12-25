@@ -245,8 +245,8 @@ func (c *client) do(t *testing.T, method, path string, form url.Values) (*http.R
 	return resp, string(b)
 }
 
-// adminDo calls an /auth endpoint with the correct password. params go in the query
-// string because DELETE bodies aren't parsed by the server.
+// adminDo calls an /auth endpoint with the correct password. Non-GET requests send
+// params in a form body, as the htmx UI does.
 func adminDo(t *testing.T, method, path string, params url.Values) (int, string) {
 	t.Helper()
 	return adminDoWith(t, password, method, path, params)
@@ -261,7 +261,7 @@ func adminDoWith(t *testing.T, pw, method, path string, params url.Values) (int,
 	if pw != "" {
 		q.Set("password", pw)
 	}
-	resp, body := newClient().do(t, method, path+"?"+q.Encode(), nil)
+	resp, body := newClient().do(t, method, path, q)
 	return resp.StatusCode, body
 }
 
@@ -963,4 +963,12 @@ func freePort() (string, error) {
 	defer ln.Close()
 	_, p, err := net.SplitHostPort(ln.Addr().String())
 	return p, err
+}
+
+func TestAdminQueryStringPasswordRejected(t *testing.T) {
+	q := url.Values{"password": {password}, "name": {"nobody-here"}}
+	resp, body := newClient().do(t, "DELETE", "/auth/player?"+q.Encode(), nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("got %d %q, want 401", resp.StatusCode, body)
+	}
 }

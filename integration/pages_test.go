@@ -228,3 +228,31 @@ func TestPlayPageAccess(t *testing.T) {
 		}
 	})
 }
+
+// htmx sends DELETE params in the URL by default; the layout must switch that
+// off so the admin password in a DELETE travels in the body.
+func TestLayoutHtmxSendsDeleteParamsInBody(t *testing.T) {
+	a := newApp(t)
+	res := a.newClient().get("/")
+	var cfg string
+	for _, line := range strings.Split(res.Body, "\n") {
+		if strings.Contains(line, `name="htmx-config"`) {
+			cfg = line
+		}
+	}
+	if cfg == "" {
+		t.Fatal("layout has no htmx-config meta tag")
+	}
+	if !strings.Contains(cfg, `methodsThatUseUrlParams":["get"]`) {
+		t.Errorf("htmx-config = %q, want only get in methodsThatUseUrlParams", cfg)
+	}
+}
+
+func TestAdminQueryStringPasswordRejected(t *testing.T) {
+	a := newApp(t)
+	a.newClient().mustJoin("Qwen")
+	res := a.newClient().do("DELETE", "/auth/player?password="+password+"&name=Qwen", nil, false)
+	if res.Code != 401 {
+		t.Fatalf("status = %d, body %q, want 401", res.Code, res.Body)
+	}
+}

@@ -158,11 +158,8 @@ func (a *app) admin(method, path string, form url.Values) response {
 		form = url.Values{}
 	}
 	form.Set("password", password)
-	if method == http.MethodDelete || method == http.MethodGet {
-		// net/http does not parse request bodies for DELETE, and htmx sends
-		// DELETE parameters in the query string as well
-		return a.newClient().do(method, path+"?"+form.Encode(), nil, false)
-	}
+	// params and the password go in the form body, as the htmx UI does; the
+	// password is never accepted in the url
 	return a.newClient().do(method, path, form, false)
 }
 

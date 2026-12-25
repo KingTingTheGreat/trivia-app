@@ -16,8 +16,9 @@ func Auth(next http.Handler) http.Handler {
 			return
 		}
 
-		r.ParseForm()
-		password := strings.TrimSpace(util.ReadValue(r, "password"))
+		util.ParseForm(r)
+		// the password is only accepted from the request body, never the url
+		password := strings.TrimSpace(r.PostFormValue("password"))
 		if password == "" {
 			dlog.DLog("unauthorized. no password")
 			if util.RequestedHTMX(r) {

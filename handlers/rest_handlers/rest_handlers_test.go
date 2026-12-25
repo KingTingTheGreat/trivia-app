@@ -511,6 +511,16 @@ func TestRemovePlayer(t *testing.T) {
 	expectSignal(t, "LeaderboardChan", shared.LeaderboardChan)
 }
 
+func TestRemovePlayer_NameInBody(t *testing.T) {
+	reset(t)
+	a := addPlayer(t, "alice")
+	w := do(RemovePlayer, formReq("DELETE", "/auth/player", url.Values{"name": {"alice"}}, false))
+	assertBody(t, w, http.StatusOK, "success")
+	if _, ok := shared.PlayerStore.GetPlayer(a); ok {
+		t.Errorf("alice should be gone")
+	}
+}
+
 func TestRemovePlayer_NameCanBeReused(t *testing.T) {
 	reset(t)
 	old := addPlayer(t, "alice")

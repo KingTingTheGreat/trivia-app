@@ -300,7 +300,7 @@ func (s *soak) admin(method, path string, params url.Values) (int, string, error
 	for k, v := range params {
 		q[k] = v
 	}
-	code, _, body, err := s.do(s.newClient(), method, path+"?"+q.Encode(), nil)
+	code, _, body, err := s.do(s.newClient(), method, path, q)
 	return code, body, err
 }
 

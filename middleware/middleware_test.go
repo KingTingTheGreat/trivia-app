@@ -86,7 +86,15 @@ func TestAuth_Rejections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &okHandler{}
 			rec := httptest.NewRecorder()
-			r := httptest.NewRequest("POST", tt.target, nil)
+			// "?password=x" in a target means "send password=x in the body"
+			path, pw, hasPW := strings.Cut(tt.target, "?password=")
+			var r *http.Request
+			if hasPW {
+				r = httptest.NewRequest("POST", path, strings.NewReader("password="+pw))
+				r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			} else {
+				r = httptest.NewRequest("POST", path, nil)
+			}
 			if tt.htmx {
 				r.Header.Set("HX-Request", "true")
 			}
@@ -105,17 +113,21 @@ func TestAuth_Rejections(t *testing.T) {
 	}
 }
 
+func TestAuth_QueryStringPasswordRejected(t *testing.T) {
+	setPassword(t, "secret")
+	for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+		h := &okHandler{}
+		rec := httptest.NewRecorder()
+		Auth(h).ServeHTTP(rec, httptest.NewRequest(m, "/auth/player?password=secret", nil))
+		if h.called || rec.Code != 401 || !strings.Contains(rec.Body.String(), "password is required") {
+			t.Errorf("%s: called=%v code=%d body=%q, want 401 password is required", m, h.called, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestAuth_Success(t *testing.T) {
 	setPassword(t, "secret")
 
-	t.Run("query string", func(t *testing.T) {
-		h := &okHandler{}
-		rec := httptest.NewRecorder()
-		Auth(h).ServeHTTP(rec, httptest.NewRequest("POST", "/auth/reset-game?password=secret", nil))
-		if !h.called || rec.Code != http.StatusTeapot {
-			t.Errorf("called=%v code=%d", h.called, rec.Code)
-		}
-	})
 	t.Run("form body", func(t *testing.T) {
 		h := &okHandler{}
 		rec := httptest.NewRecorder()
@@ -126,17 +138,44 @@ func TestAuth_Success(t *testing.T) {
 			t.Error("correct password in the form body was rejected")
 		}
 	})
+	t.Run("password in a DELETE body", func(t *testing.T) {
+		h := &okHandler{}
+		r := httptest.NewRequest("DELETE", "/auth/player", strings.NewReader(url.Values{"password": {"secret"}, "name": {"bob"}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		Auth(h).ServeHTTP(httptest.NewRecorder(), r)
+		if !h.called {
+			t.Fatal("correct password in a DELETE body was rejected")
+		}
+		if got := util.ReadValue(h.req, "name"); got != "bob" {
+			t.Errorf("handler read name = %q, want bob", got)
+		}
+	})
+	t.Run("wrong password in a DELETE body", func(t *testing.T) {
+		h := &okHandler{}
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest("DELETE", "/auth/player", strings.NewReader(url.Values{"password": {"nope"}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		Auth(h).ServeHTTP(rec, r)
+		if h.called || rec.Code != 401 {
+			t.Errorf("called=%v code=%d, want rejected with 401", h.called, rec.Code)
+		}
+	})
 	t.Run("surrounding whitespace is trimmed", func(t *testing.T) {
 		h := &okHandler{}
-		Auth(h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/auth/x?password=%20secret%20", nil))
+		r := httptest.NewRequest("POST", "/auth/x", strings.NewReader("password=%20secret%20"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		Auth(h).ServeHTTP(httptest.NewRecorder(), r)
 		if !h.called {
 			t.Error("password with surrounding whitespace was rejected")
 		}
 	})
 	t.Run("every verb", func(t *testing.T) {
-		for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+		// GET is excluded: bodies are not read for it, and no /auth route uses GET
+		for _, m := range []string{"POST", "PUT", "DELETE"} {
 			h := &okHandler{}
-			Auth(h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(m, "/auth/player?password=secret", nil))
+			r := httptest.NewRequest(m, "/auth/player", strings.NewReader("password=secret"))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			Auth(h).ServeHTTP(httptest.NewRecorder(), r)
 			if !h.called {
 				t.Errorf("%s with the right password was rejected", m)
 			}
@@ -267,7 +306,8 @@ func TestStack_ProtectedRouteReachesHandlerWithPlayer(t *testing.T) {
 	token, _ := shared.PlayerStore.InsertPlayer("Bob")
 
 	h := &okHandler{}
-	r := httptest.NewRequest("POST", "/auth/player?password=secret", nil)
+	r := httptest.NewRequest("POST", "/auth/player", strings.NewReader("password=secret"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(&http.Cookie{Name: util.COOKIE_NAME, Value: token})
 	Stack()(h).ServeHTTP(httptest.NewRecorder(), r)
 	if !h.called {

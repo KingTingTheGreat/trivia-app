@@ -5,6 +5,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Trivia App</title>
+    <!-- htmx 2 sends DELETE parameters in the url by default; send them in the body so the admin password stays out of urls and logs -->
+    <meta name="htmx-config" content='{"methodsThatUseUrlParams":["get"]}' />
     <link rel="icon" type="image/x-icon" href="/public/icon.png" />
     <link href="/public/output.css" rel="stylesheet" />
     <script src="/public/htmx.js"></script>
