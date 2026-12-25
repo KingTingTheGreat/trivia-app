@@ -7,10 +7,6 @@ import (
 	"trivia-app/util"
 )
 
-var paths []string = []string{
-	"/player",
-}
-
 func UserInfo(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, err := util.ReadToken(r)

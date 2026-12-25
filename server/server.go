@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	env "trivia-app"
 	"trivia-app/middleware"
 	"trivia-app/router"
 )
@@ -11,7 +12,7 @@ func Server() *http.Server {
 	middlewareStack := middleware.Stack()
 
 	server := http.Server{
-		Addr:    ":8080",
+		Addr:    ":" + env.Port(),
 		Handler: middlewareStack(router),
 	}
 

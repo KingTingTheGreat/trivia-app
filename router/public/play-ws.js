@@ -1,49 +1,45 @@
 // this ws logic is only needed on the play/buzzer page
-if (window.location.pathname.startsWith("/play")) {
-  const PONG_DATA = JSON.stringify({
-    name: "\x1F",
-    HEADERS: {
-      "HX-Current-URL": window.location.href,
-    },
-  });
 
-  // const pongForm = document.getElementById("pong-form");
-  function pongFunc(ws) {
-    console.log("sending pong");
-    ws.send(PONG_DATA);
-    setTimeout(() => {
-      console.log("recurse");
-      pongFunc(ws);
-    }, 5000);
-  }
+function handleWSCloseAndError() {
+  document.getElementById("player-data").innerHTML =
+    `<div class="m-8">${loading}</div>`;
+  new Promise((resolve) => setTimeout(resolve, 500)).then(() => {
+    window.location.href = "/";
+  });
+}
+
+if (window.location.pathname.startsWith("/play")) {
+  // htmx reconnects (with backoff) after these close codes: abnormal closure
+  // (dropped connection, phone asleep), service restart, try again later.
+  // a reconnect re-verifies the player (see wsOpen below) and the server
+  // sends the current screen. give up after a few failures in a row, e.g.
+  // if the player no longer exists.
+  const RECONNECT_CODES = [1006, 1012, 1013];
+  const MAX_RECONNECTS = 5;
+  let failedReconnects = 0;
+
+  document.addEventListener("htmx:wsClose", (e) => {
+    console.log("ws close event", e.detail.event.code);
+    if (
+      RECONNECT_CODES.includes(e.detail.event.code) &&
+      failedReconnects < MAX_RECONNECTS
+    ) {
+      failedReconnects++;
+      document.getElementById("player-data").innerHTML =
+        `<div class="m-8">${loading}</div>`;
+      return;
+    }
+    handleWSCloseAndError();
+  });
 
   document.addEventListener("htmx:wsOpen", (e) => {
-    const ws = e.detail.event.currentTarget;
-    try {
-      ws.send(PONG_DATA);
-    } catch (e) {
-      console.error(e);
-    }
-
-    // console.log(e);
-    // console.log(e.detail.socketWrapper);
-    // console.log(Object.keys(e));
-    // console.log(Object.getOwnPropertyNames(e));
-
-    console.log("initializing connection");
-    console.log("initiazed");
-
-    pongFunc(ws);
-  });
-
-  document.addEventListener("htmx:wsClose", () => {
-    window.location.replace("/");
-    console.log("ws close event");
-  });
-
-  document.addEventListener("htmx:wsError", () => {
-    window.location.replace("/");
-    console.log("ws error event");
+    failedReconnects = 0;
+    e.detail.event.currentTarget.send(
+      JSON.stringify({
+        name: "",
+        HEADERS: { "HX-Current-URL": window.location.href },
+      }),
+    );
   });
 
   document.addEventListener("htmx:wsBeforeMessage", () => {

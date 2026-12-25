@@ -8,7 +8,6 @@ import (
 
 const NO_COOKIE = "missing cookie"
 const INVALID_TOKEN = "invalid token"
-const INVALID_NAME = "repeated name"
 const INVALID_ACTION = "invalid action"
 const NO_NAME = "no player selected"
 const NOT_FOUND = "player not found"

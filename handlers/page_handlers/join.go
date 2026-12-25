@@ -12,13 +12,12 @@ type JoinData struct {
 }
 
 func Join(w http.ResponseWriter, r *http.Request) {
-	url := "http://" + env.GetIP() + ":8080"
-
+	// QrCodeObj is nil if the code could not be generated; still show the join url
+	url := env.GetIP()
 	var qrCodeStr string
-	if handlers.QrCodeErr == nil {
+	if handlers.QrCodeErr == nil && handlers.QrCodeObj != nil {
+		url = handlers.QrCodeObj.Content
 		qrCodeStr = handlers.QrCodeObj.ToString(false)
-	} else {
-		qrCodeStr = ""
 	}
 
 	handlers.RenderTemplate(w, "join.html", JoinData{URL: url, QRCode: qrCodeStr})

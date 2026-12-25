@@ -18,7 +18,6 @@ func main() {
 
 	env.Set("PASSWORD", initPw())
 	env.Set("IP", initIp())
-	env.Set("REACTIVE", initReactive())
 
 	env.Save()
 }
@@ -161,19 +160,4 @@ func initIp() string {
 	}
 
 	return ip
-}
-
-func initReactive() string {
-	var res string
-	fmt.Print("Reactive buzzers? Y/n ")
-	_, err := fmt.Scanln(&res)
-	if err != nil {
-		return "true"
-	}
-	res = strings.ToLower(strings.TrimSpace(res))
-	if slices.Contains([]string{"no", "n"}, res) {
-		return "false"
-	}
-
-	return "true"
 }

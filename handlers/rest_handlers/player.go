@@ -11,7 +11,7 @@ import (
 	"trivia-app/util"
 )
 
-func GetPlayerName(w http.ResponseWriter, r *http.Request) {
+func GetPlayer(w http.ResponseWriter, r *http.Request) {
 	token, err := util.ReadToken(r)
 	if err != nil {
 		util.InputError(w, r, util.NO_COOKIE)
@@ -24,8 +24,19 @@ func GetPlayerName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		util.InputError(w, r, util.NOT_FOUND)
+		return
+	}
+
+	if player.Name != name {
+		util.InputError(w, r, util.NOT_FOUND)
+		return
+	}
+
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(player.Name))
+	w.Write([]byte("OK"))
 }
 
 func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +46,7 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 		dlog.DLog("invalid char", playerName)
 
 		handlers.RenderComponent(w, "error-message.html", util.ErrorData{
-			Error: "name can only contain characters a-Z, 0-9, -, and _",
+			Error: util.NAME_RULE,
 		})
 		return
 	}
@@ -43,9 +54,12 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 	token, err := util.ReadToken(r)
 	if err == nil {
 		// recover previous session
-		if shared.PlayerStore.VerifyTokenName(token, playerName) {
+		player, ok := shared.PlayerStore.GetPlayer(token)
+		if ok && player.CleanName == util.CleanName(playerName) {
 			dlog.DLog("SESSION RECOVERED")
-			util.Redirect(w, r, "/play/"+url.PathEscape(playerName))
+			// redirect to the stored spelling, not the typed one: the play page and the
+			// websocket verification compare names exactly, so "ALICE" would bounce home
+			util.Redirect(w, r, "/play/"+url.PathEscape(player.Name))
 			return
 		}
 	}
@@ -67,7 +81,7 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 		shared.LeaderboardChan <- true
 	}()
 
-	util.WriteToken(w, token)
+	util.WriteToken(w, r, token)
 
 	dlog.DLog("created new player")
 	util.Redirect(w, r, "/play/"+url.PathEscape(playerName))
@@ -87,7 +101,8 @@ func UpdatePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := strings.ToLower(util.ReadValue(r, "action"))
-	if action == "update" {
+	switch action {
+	case "update":
 		amountStr := util.ReadValue(r, "amount")
 		if amountStr == "" {
 			util.InputError(w, r, "no amount provided")
@@ -102,15 +117,17 @@ func UpdatePlayer(w http.ResponseWriter, r *http.Request) {
 		shared.PlayerStore.PutPlayer(token, shared.UpdatePlayer{
 			ScoreDiff: &amount,
 		})
-	} else if action == "clear" {
+	case "clear":
 		shared.PlayerStore.ZeroPlayer(token)
-	} else {
+	default:
 		dlog.DLog("invalid action", action)
 		util.InputError(w, r, util.INVALID_ACTION)
 		return
 	}
 
 	go func() { shared.LeaderboardChan <- true }()
+	// the store writes to the player's websocket, so there is only ever one writer
+	shared.PlayerStore.UpdatePlayerScreen(token)
 
 	util.Success(w, r)
 }
@@ -131,17 +148,7 @@ func RemovePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	player, ok := shared.PlayerStore.GetPlayer(token)
-	if !ok {
-		dlog.DLog("invalid name and token 2")
-		util.InputError(w, r, util.NOT_FOUND)
-		return
-	}
-
-	if player.Websocket != nil {
-		player.WsClose <- true
-	}
-
+	// deleting the player also closes their websocket
 	dlog.DLog("deleting player")
 	shared.PlayerStore.DeletePlayer(token)
 

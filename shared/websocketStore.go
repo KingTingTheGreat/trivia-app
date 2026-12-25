@@ -3,6 +3,7 @@ package shared
 import (
 	"sync"
 	"trivia-app/dlog"
+	"trivia-app/util"
 
 	"github.com/gorilla/websocket"
 )
@@ -12,9 +13,14 @@ type websocketStore struct {
 	websocketData map[*websocket.Conn]bool
 }
 
-func (ws *websocketStore) InsertConn(conn *websocket.Conn) {
+func (ws *websocketStore) InsertConn(conn *websocket.Conn, state []byte) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
+	if err := util.Send(conn, state); err != nil {
+		dlog.DLog("error queueing initial state", err)
+		conn.Close()
+		return
+	}
 	ws.websocketData[conn] = true
 }
 
@@ -32,26 +38,21 @@ func (ws *websocketStore) WriteToAll(data []byte) {
 
 	for conn := range ws.websocketData {
 		dlog.DLog("writing to conn")
-		conn.WriteMessage(websocket.TextMessage, data)
+		if err := util.Send(conn, data); err != nil {
+			// too far behind. closing makes the conn's read loop exit, which removes it from the store
+			dlog.DLog("error queueing for conn", err)
+			conn.Close()
+		}
 	}
 }
 
 func (ws *websocketStore) KeepAlive(conn *websocket.Conn) {
 	defer func(conn *websocket.Conn) {
-		dlog.DLog("closing leaderboard websocket")
+		// closing websocket is handled in util.HandleWebSocket
+		dlog.DLog("deleting conn from websocket store")
 		ws.DeleteConn(conn)
-		err := conn.Close()
-		if err != nil {
-			dlog.DLog("error closing leaderboard websocket")
-		}
 	}(conn)
-
-	for {
-		_, _, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
-	}
+	util.HandleWebSocket(conn)
 }
 
 func NewWebsocketStore() websocketStore {

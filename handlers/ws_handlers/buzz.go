@@ -1,36 +1,30 @@
 package ws_handlers
 
 import (
-	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 	"trivia-app/dlog"
-	"trivia-app/handlers"
 	"trivia-app/shared"
 	"trivia-app/util"
 
 	"github.com/gorilla/websocket"
 )
 
-const READ_DEADLINE = 10 // seconds
-
-type WSMsg struct {
-	Name    string `json:"name"`
-	Headers struct {
-		Url string `json:"HX-Current-URL"`
-	} `json:"HEADERS"`
-}
-
 func parseName(urlString string) string {
 	urlSplit := strings.Split(urlString, "/")
-	name, err := url.QueryUnescape(urlSplit[len(urlSplit)-1])
+	name, err := url.PathUnescape(urlSplit[len(urlSplit)-1])
 	if err != nil {
 		return ""
 	}
 	return name
+}
+
+// rejectWS tells the client its verification failed with a policy-violation close code, which
+// the page treats as final instead of retrying like it does for a dropped connection (1006).
+func rejectWS(conn *websocket.Conn, reason string) {
+	util.CloseWS(conn, websocket.ClosePolicyViolation, reason)
 }
 
 func BuzzWS(w http.ResponseWriter, r *http.Request) {
@@ -70,51 +64,57 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	dlog.DLog("websocketHandler()")
 	defer func(conn *websocket.Conn) {
 		dlog.DLog("closing websocket", player.Name)
-		shared.PlayerStore.NilPlayerWS(token, conn)
+		shared.PlayerStore.SetPlayerWS(token, conn, true)
+		util.ReleaseConn(conn)
 		err := conn.Close()
 		if err != nil {
 			dlog.DLog("error closing websocket connection")
 		}
 	}(conn)
-	var body WSMsg
 
 	dlog.DLog("reading message")
-	// first message is used to verify player, not buzz in
+	// first message is used to verify player, not buzz in.
+	// deadline so a client that never sends it can't hold the connection open
+	conn.SetReadDeadline(time.Now().Add(util.PONG_WAIT))
 	_, p, err := conn.ReadMessage()
 	if err != nil {
 		dlog.DLog("could not read from websocket")
 		return
 	}
 
-	err = json.Unmarshal(p, &body)
+	body, err := util.ParseWSMsg(p)
 	if err != nil {
 		dlog.DLog("error decoding message from websocket", string(p))
+		rejectWS(conn, "bad verification message")
 		return
 	}
 
 	name := parseName(body.Headers.Url)
 	if player.Name != name {
 		dlog.DLog("name and token do not match", name, token)
+		rejectWS(conn, "name does not match player")
 		return
 	}
 
 	// update player store entry with websocket
-	player, err = shared.PlayerStore.PutPlayer(token, shared.UpdatePlayer{Websocket: conn})
+	err = shared.PlayerStore.SetPlayerWS(token, conn, false)
 	if err != nil {
 		dlog.DLog("race condition!!!")
+		rejectWS(conn, "player no longer exists")
 		return
 	}
 
-	var buf bytes.Buffer
-	handlers.RenderComponent(&buf, "buzz-button.html", handlers.Play{Ready: player.ButtonReady})
-	conn.WriteMessage(websocket.TextMessage, buf.Bytes())
+	shared.PlayerStore.UpdatePlayerScreen(token)
 
 	go func() { shared.LeaderboardChan <- true }()
 
-	killChan := make(chan bool)
+	// server pings; browser pongs extend the read deadline
+	stopHeartbeat := util.StartHeartbeat(conn)
+	defer stopHeartbeat()
+
+	killChan := make(chan bool, 1)
 	readFunc := func() {
 		defer func() { dlog.DLog("ending readFunc", player.Name); killChan <- true }()
-		conn.SetReadDeadline(time.Now().Add(READ_DEADLINE * time.Second))
 		for {
 			dlog.DLog("buzz ws loop")
 
@@ -124,43 +124,31 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 				dlog.DLog("websocket reading error: ", player.Name, err.Error())
 				return
 			}
-			err = json.Unmarshal(p, &body)
+			body, err := util.ParseWSMsg(p)
 			if err != nil {
 				dlog.DLog("error unmarshaling from ws", player.Name, err.Error())
-				// return
 				continue
 			}
 			msg := body.Name
 			dlog.DLog("websocket message:", name, msg)
 
-			if msg == "\x1F" {
-				// ping-pong
-				dlog.DLog(name, "keeping websocket alive")
-				conn.SetReadDeadline(time.Now().Add(READ_DEADLINE * time.Second))
-				continue
-			}
-			success, _ := shared.PlayerStore.BuzzIn(token, msg)
-			if msg == name && success {
+			err = shared.PlayerStore.BuzzIn(token, msg)
+			if msg == name && err == nil {
 				// buzz in
 				dlog.DLog(name, "buzzed in")
-				handlers.RenderComponent(&buf, "buzz-button.html", handlers.Play{Ready: false})
-				conn.WriteMessage(websocket.TextMessage, buf.Bytes())
+				shared.PlayerStore.UpdatePlayerScreen(token)
 
 				go func() { shared.BuzzedInChan <- true }()
 				continue
 			}
-			dlog.DLog(name, "failed to buzz")
+			dlog.DLog(name, "failed to buzz", err)
 		}
 	}
 
 	go readFunc()
 
-	select {
-	case <-player.WsClose:
-		dlog.DLog("wsclose chan")
-		return
-	case <-killChan:
-		dlog.DLog("kill chan")
-		return
-	}
+	// the player store closes conn to kick the player (removed, replaced, failed write),
+	// which makes readFunc fail and signal killChan
+	<-killChan
+	dlog.DLog("kill chan")
 }
