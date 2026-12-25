@@ -16,8 +16,8 @@ type websocketStore struct {
 func (ws *websocketStore) InsertConn(conn *websocket.Conn, state []byte) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	if err := util.WriteText(conn, state); err != nil {
-		dlog.DLog("error writing initial state", err)
+	if err := util.Send(conn, state); err != nil {
+		dlog.DLog("error queueing initial state", err)
 		conn.Close()
 		return
 	}
@@ -38,9 +38,9 @@ func (ws *websocketStore) WriteToAll(data []byte) {
 
 	for conn := range ws.websocketData {
 		dlog.DLog("writing to conn")
-		if err := util.WriteText(conn, data); err != nil {
-			// closing makes the conn's read loop exit, which removes it from the store
-			dlog.DLog("error writing to conn", err)
+		if err := util.Send(conn, data); err != nil {
+			// too far behind. closing makes the conn's read loop exit, which removes it from the store
+			dlog.DLog("error queueing for conn", err)
 			conn.Close()
 		}
 	}

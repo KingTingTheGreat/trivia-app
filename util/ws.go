@@ -2,6 +2,8 @@ package util
 
 import (
 	"encoding/json"
+	"errors"
+	"sync"
 	"time"
 	"trivia-app/dlog"
 
@@ -27,9 +29,100 @@ func WriteText(conn *websocket.Conn, data []byte) error {
 	return conn.WriteMessage(websocket.TextMessage, data)
 }
 
+// OUTBOX_SIZE is how many messages may be queued for one connection. A client that falls
+// this far behind is dropped.
+const OUTBOX_SIZE = 32
+
+var (
+	errOutboxFull   = errors.New("websocket outbox full")
+	errOutboxClosed = errors.New("websocket outbox closed")
+)
+
+type outbox struct {
+	queue chan []byte
+	done  chan struct{}
+	once  sync.Once
+}
+
+func (ob *outbox) stop() { ob.once.Do(func() { close(ob.done) }) }
+
+// outboxes holds one writer per connection that Send has been used on.
+var outboxes sync.Map // *websocket.Conn -> *outbox
+
+// Send queues data to be written to conn and returns immediately. Each connection has its own
+// writer goroutine, so a client that is slow or stalled only delays itself: callers (the player
+// store goroutine, broadcasts holding a lock) never wait on a network write. Messages to one conn
+// are delivered in the order Send was called.
+//
+// It returns an error if the conn's queue is full or the conn was released; the caller should
+// then drop the client. A failed network write closes the conn from the writer goroutine.
+//
+// All data messages to a conn must go through Send; never mix it with WriteText on the same
+// conn. Call ReleaseConn when the conn is finished with so the writer goroutine exits.
+func Send(conn *websocket.Conn, data []byte) error {
+	var ob *outbox
+	if v, ok := outboxes.Load(conn); ok {
+		ob = v.(*outbox)
+	} else {
+		fresh := &outbox{queue: make(chan []byte, OUTBOX_SIZE), done: make(chan struct{})}
+		if v, loaded := outboxes.LoadOrStore(conn, fresh); loaded {
+			ob = v.(*outbox)
+		} else {
+			ob = fresh
+			go ob.run(conn)
+		}
+	}
+
+	select {
+	case <-ob.done:
+		return errOutboxClosed
+	default:
+	}
+	select {
+	case ob.queue <- data:
+		return nil
+	default:
+		return errOutboxFull
+	}
+}
+
+func (ob *outbox) run(conn *websocket.Conn) {
+	// the entry is only removed once this goroutine is finished writing, so a later Send can
+	// never start a second writer while this one is still mid-write on the same conn
+	defer outboxes.CompareAndDelete(conn, ob)
+	for {
+		select {
+		case <-ob.done:
+			return
+		default:
+		}
+		select {
+		case data := <-ob.queue:
+			if err := WriteText(conn, data); err != nil {
+				// closing makes the conn's read loop exit, which cleans up after it
+				dlog.DLog("error writing to websocket", err)
+				conn.Close()
+				ob.stop()
+				return
+			}
+		case <-ob.done:
+			return
+		}
+	}
+}
+
+// ReleaseConn stops conn's writer goroutine, discarding anything still queued; Send on the conn
+// fails afterwards. Safe to call more than once, and on conns Send was never used on.
+func ReleaseConn(conn *websocket.Conn) {
+	if v, ok := outboxes.Load(conn); ok {
+		v.(*outbox).stop()
+	}
+}
+
 // CloseWS sends a close frame with the given code and reason, then closes conn.
 // safe to call concurrently with other writes and from any goroutine.
 func CloseWS(conn *websocket.Conn, code int, reason string) {
+	ReleaseConn(conn)
 	conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
 	conn.Close()
 }
@@ -97,6 +190,7 @@ func HandleWebSocket(conn *websocket.Conn) {
 	stop := StartHeartbeat(conn)
 	defer func() {
 		stop()
+		ReleaseConn(conn)
 		dlog.DLog("closing websocket connection")
 		if err := conn.Close(); err != nil {
 			dlog.DLog("error closing websocket")

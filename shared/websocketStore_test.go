@@ -112,15 +112,62 @@ func TestWebsocketStore_DeadConnIsClosedAndOthersStillReceive(t *testing.T) {
 	}
 }
 
-func TestWebsocketStore_InsertFailsForDeadConn(t *testing.T) {
+// writes are queued, so a dead conn is noticed by its writer goroutine, which closes it; the
+// conn's read loop (KeepAlive) then removes it from the store.
+func TestWebsocketStore_DeadConnIsRemovedOnceItsReadLoopEnds(t *testing.T) {
 	ws := NewWebsocketStore()
 	server, _ := wsPair(t)
 	server.Close()
 
 	ws.InsertConn(server, []byte("state"))
+	ws.KeepAlive(server) // returns at once on a closed conn
 
 	if n := connCount(&ws); n != 0 {
-		t.Errorf("a conn whose initial write failed was registered (%d conns)", n)
+		t.Errorf("dead conn still registered (%d conns)", n)
+	}
+}
+
+// a client that never reads must not slow broadcasts to everyone else
+func TestWebsocketStore_StalledClientDoesNotBlockBroadcast(t *testing.T) {
+	ws := NewWebsocketStore()
+	stalledServer, _ := wsPair(t) // its client never reads
+	liveServer, liveClient := wsPair(t)
+	ws.InsertConn(stalledServer, []byte("state"))
+	ws.InsertConn(liveServer, []byte("state"))
+	readText(t, liveClient)
+
+	got := make(chan string, 200)
+	go func() {
+		for {
+			_, b, err := liveClient.ReadMessage()
+			if err != nil {
+				return
+			}
+			got <- string(b)
+		}
+	}()
+
+	big := make([]byte, 1<<20) // fills the stalled conn's socket buffers quickly
+	start := time.Now()
+	for i := 0; i < 60; i++ {
+		ws.WriteToAll(big)
+		time.Sleep(3 * time.Millisecond) // a real client keeps up with a game's pace of updates
+	}
+	ws.WriteToAll([]byte("last"))
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("broadcasts took %v with a stalled client; they must not wait on it", d)
+	}
+
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case m := <-got:
+			if m == "last" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("live client never received the last broadcast")
+		}
 	}
 }
 

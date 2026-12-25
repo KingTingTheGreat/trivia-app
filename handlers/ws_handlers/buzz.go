@@ -65,6 +65,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	defer func(conn *websocket.Conn) {
 		dlog.DLog("closing websocket", player.Name)
 		shared.PlayerStore.SetPlayerWS(token, conn, true)
+		util.ReleaseConn(conn)
 		err := conn.Close()
 		if err != nil {
 			dlog.DLog("error closing websocket connection")

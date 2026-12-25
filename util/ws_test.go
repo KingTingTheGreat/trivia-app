@@ -2,6 +2,7 @@ package util
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -417,5 +418,76 @@ func TestHandleWebSocket_ClientDisconnectWithoutCloseFrame(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("HandleWebSocket did not return after the client's TCP connection dropped")
+	}
+}
+
+func TestSend_DeliversInOrder(t *testing.T) {
+	server, client := wsPair(t)
+	t.Cleanup(func() { ReleaseConn(server) })
+	for i := 0; i < OUTBOX_SIZE; i++ {
+		if err := Send(server, []byte(fmt.Sprint(i))); err != nil {
+			t.Fatalf("Send %d: %v", i, err)
+		}
+	}
+	client.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for i := 0; i < OUTBOX_SIZE; i++ {
+		_, b, err := client.ReadMessage()
+		if err != nil || string(b) != fmt.Sprint(i) {
+			t.Fatalf("message %d = %q, %v", i, b, err)
+		}
+	}
+}
+
+func TestSend_DoesNotBlockOnStalledClientAndReportsFull(t *testing.T) {
+	server, _ := wsPair(t) // client never reads
+	t.Cleanup(func() { ReleaseConn(server) })
+	big := make([]byte, 1<<20)
+
+	start := time.Now()
+	var full error
+	for i := 0; i < OUTBOX_SIZE*3 && full == nil; i++ {
+		full = Send(server, big)
+	}
+	if full == nil {
+		t.Fatal("Send never reported a full queue")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Send blocked for %v", d)
+	}
+}
+
+func TestSend_WriteFailureClosesConnAndStopsWriter(t *testing.T) {
+	server, _ := wsPair(t)
+	server.Close()
+	Send(server, []byte("x"))
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, ok := outboxes.Load(server); !ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("writer goroutine still registered after a failed write")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestReleaseConn_Idempotent(t *testing.T) {
+	server, _ := wsPair(t)
+	Send(server, []byte("x"))
+	ReleaseConn(server)
+	ReleaseConn(server)
+	ReleaseConn(nil)
+}
+
+func TestSend_AfterReleaseFailsWithoutSecondWriter(t *testing.T) {
+	server, _ := wsPair(t)
+	if err := Send(server, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	ReleaseConn(server)
+	if err := Send(server, []byte("y")); err == nil {
+		t.Error("Send after ReleaseConn succeeded")
 	}
 }

@@ -240,9 +240,9 @@ func (ps *playerStore) Start() {
 			handlers.RenderComponent(&buf, "player-data.html", handlers.Play{Ready: p.ButtonReady, Score: p.Score, ButtonColor: p.ButtonColor})
 
 			if p.Websocket != nil {
-				err := util.WriteText(p.Websocket, buf.Bytes())
-				if err != nil {
+				if err := util.Send(p.Websocket, buf.Bytes()); err != nil {
 					dlog.DLog("error updating player websocket", p.Name, err)
+					util.CloseWS(p.Websocket, websocket.CloseGoingAway, "too slow")
 				}
 
 			} else {
@@ -262,11 +262,10 @@ func (ps *playerStore) Start() {
 
 				// send message to websocket/client
 				if player.Websocket != nil {
-					err := util.WriteText(player.Websocket, buf.Bytes())
-					if err != nil {
+					if err := util.Send(player.Websocket, buf.Bytes()); err != nil {
 						// closing makes the handler's read loop exit, which clears the player's websocket
 						dlog.DLog("error reseting buzzer")
-						util.CloseWS(player.Websocket, websocket.CloseGoingAway, "write failed")
+						util.CloseWS(player.Websocket, websocket.CloseGoingAway, "too slow")
 					}
 				} else {
 					dlog.DLog("websocket is nil")

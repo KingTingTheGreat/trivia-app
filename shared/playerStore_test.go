@@ -1,11 +1,14 @@
 package shared
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"trivia-app/util"
 
 	"github.com/gorilla/websocket"
 )
@@ -699,4 +702,65 @@ func TestGlobalPlayerStoreInitialized(t *testing.T) {
 	if PlayerStore.playerData == nil || PlayerStore.playerNames == nil || PlayerStore.actionChan == nil {
 		t.Error("global PlayerStore has uninitialized fields")
 	}
+}
+
+// a player whose client has stopped reading must not hold up the store goroutine
+func TestResetBuzzers_StalledPlayerDoesNotBlockStore(t *testing.T) {
+	ps := newTestStore(t)
+	stalledToken := mustInsert(t, ps, "stalled")
+	liveToken := mustInsert(t, ps, "live")
+	stalledServer, _ := wsPair(t) // client never reads
+	liveServer, liveClient := wsPair(t)
+	ps.SetPlayerWS(stalledToken, stalledServer, false)
+	ps.SetPlayerWS(liveToken, liveServer, false)
+
+	// jam the stalled conn: its socket buffers fill and its writer goroutine blocks
+	big := make([]byte, 1<<20)
+	for i := 0; i < 20; i++ {
+		util.Send(stalledServer, big)
+	}
+
+	start := time.Now()
+	ps.ResetBuzzers()
+	ps.GetPlayer(liveToken) // a round trip through the store goroutine
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("store was busy for %v resetting buzzers with a stalled player", d)
+	}
+
+	if got := readText(t, liveClient); !strings.Contains(got, "BUZZ IN") {
+		t.Errorf("live player got %q, want a ready buzzer", got)
+	}
+}
+
+// a client that falls far behind is dropped instead of queueing forever
+func TestUpdatePlayerScreen_SlowClientIsDropped(t *testing.T) {
+	ps := newTestStore(t)
+	token := mustInsert(t, ps, "slow")
+	server, client := wsPair(t) // client never reads
+	ps.SetPlayerWS(token, server, false)
+
+	big := make([]byte, 1<<20)
+	for i := 0; i < util.OUTBOX_SIZE+5; i++ {
+		util.Send(server, big)
+	}
+	for i := 0; i < util.OUTBOX_SIZE+5; i++ {
+		ps.UpdatePlayerScreen(token)
+	}
+	ps.GetPlayer(token)
+
+	// once the queue overflowed the server closed the conn, so reads end in an error
+	client.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		if _, _, err := client.ReadMessage(); err != nil {
+			if isNetTimeout(err) {
+				t.Fatal("slow client was never dropped")
+			}
+			return
+		}
+	}
+}
+
+func isNetTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
