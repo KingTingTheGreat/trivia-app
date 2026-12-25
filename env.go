@@ -30,6 +30,17 @@ func EnvVal(key string) string {
 	return os.Getenv(key)
 }
 
+// DEFAULT_PORT is the port the server listens on unless PORT is set.
+const DEFAULT_PORT = "8080"
+
+// Port is the port the server listens on: PORT from .env or the environment, else 8080.
+func Port() string {
+	if port := EnvVal("PORT"); port != "" {
+		return port
+	}
+	return DEFAULT_PORT
+}
+
 func GetIP() string {
 	ip := EnvVal("IP")
 	if ip == "" {
@@ -37,7 +48,7 @@ func GetIP() string {
 	}
 
 	if net.ParseIP(ip) != nil || ip == "localhost" {
-		ip = net.JoinHostPort(ip, "8080")
+		ip = net.JoinHostPort(ip, Port())
 		if !strings.HasPrefix(ip, "http://") && !strings.HasPrefix(ip, "https://") {
 			ip = "http://" + ip
 		}

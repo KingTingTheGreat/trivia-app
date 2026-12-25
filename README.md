@@ -17,6 +17,7 @@ A live buzzer system
          - The file should include values of the form ```IP="..."``` and ```PASSWORD="..."```
     4. Build the project using the command ```go build -o trivia-app.exe```
     5. Finally, run the output executable called **trivia-app.exe**
+- The server listens on port 8080. Set `PORT` (in *.env* or the environment) to use a different port, for example ```PORT=9090 ./trivia-app.exe```
 
 ## Pages 
 

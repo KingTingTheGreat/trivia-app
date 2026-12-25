@@ -37,6 +37,7 @@ func originRequest(host string) *http.Request {
 
 func TestUpgraderCheckOrigin(t *testing.T) {
 	t.Setenv("IP", "")
+	t.Setenv("PORT", "")
 	check := Upgrader.CheckOrigin
 
 	tests := []struct {
@@ -63,6 +64,7 @@ func TestUpgraderCheckOrigin(t *testing.T) {
 
 func TestUpgraderCheckOrigin_ConfiguredIP(t *testing.T) {
 	t.Setenv("IP", "192.168.1.50")
+	t.Setenv("PORT", "")
 	check := Upgrader.CheckOrigin
 
 	if !check(originRequest("192.168.1.50:8080")) {
@@ -76,6 +78,7 @@ func TestUpgraderCheckOrigin_ConfiguredIP(t *testing.T) {
 // env.GetIP only adds a scheme for IP addresses and "localhost", so the origin
 // check has to cope with a bare hostname or a full url in IP.
 func TestUpgraderCheckOrigin_HostnameAndURLIP(t *testing.T) {
+	t.Setenv("PORT", "")
 	tests := []struct {
 		ip       string
 		allowed  string
@@ -104,5 +107,22 @@ func TestUpgraderCheckOrigin_HostnameAndURLIP(t *testing.T) {
 				t.Error("localhost:8080 should always be allowed")
 			}
 		})
+	}
+}
+
+func TestUpgraderCheckOrigin_ConfiguredPort(t *testing.T) {
+	t.Setenv("IP", "192.168.1.50")
+	t.Setenv("PORT", "9090")
+	check := Upgrader.CheckOrigin
+
+	for _, host := range []string{"localhost:9090", "127.0.0.1:9090", "192.168.1.50:9090"} {
+		if !check(originRequest(host)) {
+			t.Errorf("host %q should be allowed on port 9090", host)
+		}
+	}
+	for _, host := range []string{"localhost:8080", "127.0.0.1:8080", "192.168.1.50:8080"} {
+		if check(originRequest(host)) {
+			t.Errorf("host %q should be rejected when the port is 9090", host)
+		}
 	}
 }

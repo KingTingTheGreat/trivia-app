@@ -13,8 +13,8 @@ var (
 	Upgrader = websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
 			return slices.Contains([]string{
-				"localhost:8080",
-				"127.0.0.1:8080",
+				"localhost:" + env.Port(),
+				"127.0.0.1:" + env.Port(),
 				allowedHost(),
 			}, r.Host)
 		},

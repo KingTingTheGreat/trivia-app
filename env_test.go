@@ -73,6 +73,7 @@ func TestGetIP(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			withEnv(t, map[string]string{"IP": tt.ip})
 			t.Setenv("IP", "") // don't let the process env leak in
+			t.Setenv("PORT", "")
 			if got := GetIP(); got != tt.want {
 				t.Errorf("GetIP() with IP=%q = %q, want %q", tt.ip, got, tt.want)
 			}
@@ -127,5 +128,42 @@ func TestSave_WritesDotenvInCwd(t *testing.T) {
 		if parsed[k] != want {
 			t.Errorf("saved %s = %q, want %q", k, parsed[k], want)
 		}
+	}
+}
+
+func TestPort(t *testing.T) {
+	tests := []struct {
+		name    string
+		file    map[string]string
+		process string
+		want    string
+	}{
+		{"default", map[string]string{}, "", "8080"},
+		{"from the process environment", map[string]string{}, "9090", "9090"},
+		{"from the env file", map[string]string{"PORT": "7000"}, "", "7000"},
+		{"file wins over process env", map[string]string{"PORT": "7000"}, "9090", "7000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withEnv(t, tt.file)
+			t.Setenv("PORT", tt.process)
+			if got := Port(); got != tt.want {
+				t.Errorf("Port() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetIP_UsesConfiguredPort(t *testing.T) {
+	withEnv(t, map[string]string{"IP": "192.168.1.20"})
+	t.Setenv("IP", "")
+	t.Setenv("PORT", "9090")
+	if got, want := GetIP(), "http://192.168.1.20:9090"; got != want {
+		t.Errorf("GetIP() = %q, want %q", got, want)
+	}
+	withEnv(t, map[string]string{})
+	t.Setenv("IP", "")
+	if got, want := GetIP(), "http://localhost:9090"; got != want {
+		t.Errorf("GetIP() default host = %q, want %q", got, want)
 	}
 }

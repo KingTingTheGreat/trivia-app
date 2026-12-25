@@ -28,6 +28,7 @@ const password = "integration-password"
 
 func TestMain(m *testing.M) {
 	log.SetOutput(io.Discard) // the server logs every request
+	os.Unsetenv("PORT")       // the origin check hosts below assume the default port
 	// start the same background goroutines cmd/main.go starts
 	handlers.InitQrCode()
 	shared.Password = password

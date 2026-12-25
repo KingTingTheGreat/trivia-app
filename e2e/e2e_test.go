@@ -7,12 +7,10 @@
 //
 //	go test -tags e2e -count=1 ./e2e/
 //
-// The binary hardcodes :8080, so the tests skip if that port is taken (for example by a
-// dev server). The admin password comes from the embedded .env,
+// The binary is started on a free port chosen at random (via PORT), so a dev server on
+// :8080 doesn't interfere. Set E2E_PORT to pin a specific port instead; the tests skip
+// if it is taken. The admin password comes from the embedded .env,
 // which is gitignored and local only. Tests skip if there is no password.
-//
-// E2E_PORT overrides the port the tests talk to. It only makes sense together with a
-// patched copy of the app that listens (and passes the websocket origin check) on that port.
 package e2e
 
 import (
@@ -43,7 +41,7 @@ const (
 )
 
 var (
-	port     = "8080"
+	port     string
 	hostPort string // 127.0.0.1:<port>, an allowed websocket origin host
 	baseURL  string
 
@@ -80,12 +78,6 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) int {
-	if p := os.Getenv("E2E_PORT"); p != "" {
-		port = p
-	}
-	hostPort = "127.0.0.1:" + port
-	baseURL = "http://" + hostPort
-
 	env.LoadEnv()
 	password = env.EnvVal("PASSWORD")
 	if password == "" {
@@ -93,8 +85,21 @@ func run(m *testing.M) int {
 		return m.Run()
 	}
 
+	if p := os.Getenv("E2E_PORT"); p != "" {
+		port = p
+	} else {
+		free, err := freePort()
+		if err != nil {
+			setupError = "finding a free port: " + err.Error()
+			return m.Run()
+		}
+		port = free
+	}
+	hostPort = "127.0.0.1:" + port
+	baseURL = "http://" + hostPort
+
 	if ln, err := net.Listen("tcp", ":"+port); err != nil {
-		skipReason = fmt.Sprintf("port %s is already in use (dev server running?): %v", port, err)
+		skipReason = fmt.Sprintf("port %s is already in use: %v", port, err)
 		return m.Run()
 	} else {
 		ln.Close()
@@ -117,20 +122,25 @@ func run(m *testing.M) int {
 
 	cmd := exec.Command(bin)
 	cmd.Dir = ".."
+	cmd.Env = append(os.Environ(), "PORT="+port)
 	cmd.Stdout = serverLog
 	cmd.Stderr = serverLog
 	if err := cmd.Start(); err != nil {
 		setupError = "starting binary: " + err.Error()
 		return m.Run()
 	}
+	// exec.Cmd.Wait must be called exactly once, so one goroutine owns it
+	exited := make(chan error, 1)
+	waited := make(chan struct{})
+	go func() {
+		exited <- cmd.Wait()
+		close(waited)
+	}()
 	// only ever stop the process started here
 	defer func() {
 		cmd.Process.Kill()
-		cmd.Wait()
+		<-waited
 	}()
-
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
 
 	if err := waitHealthy(exited); err != nil {
 		setupError = fmt.Sprintf("%v\n--- server output ---\n%s", err, serverLog.String())
@@ -941,4 +951,16 @@ func TestManyPlayersConcurrently(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// freePort asks the kernel for an unused port. there is a small window before the
+// server binds it, which is fine for a local test.
+func freePort() (string, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	defer ln.Close()
+	_, p, err := net.SplitHostPort(ln.Addr().String())
+	return p, err
 }
