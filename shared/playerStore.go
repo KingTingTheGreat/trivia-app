@@ -27,7 +27,6 @@ type Player struct {
 type UpdatePlayer struct {
 	ScoreDiff   *int
 	ButtonReady *bool
-	LastUpdate  *time.Time
 }
 
 type playerStore struct {
@@ -170,10 +169,6 @@ func (ps *playerStore) Start() {
 			if input.updates.ButtonReady != nil {
 				player.ButtonReady = *input.updates.ButtonReady
 			}
-			if input.updates.LastUpdate != nil {
-				player.LastUpdate = *input.updates.LastUpdate
-			}
-
 			player.LastUpdate = time.Now()
 			ps.playerData[input.token] = player
 
@@ -209,7 +204,6 @@ func (ps *playerStore) Start() {
 			} else if player.Websocket != input.ws && !input.setNil {
 				dlog.DLog("updating player with new websocket", player.Name)
 				if player.Websocket != nil {
-					// TODO close websocket here instead of goroutine. goroutine will not work
 					util.CloseWS(player.Websocket, 4000, "replaced")
 				}
 

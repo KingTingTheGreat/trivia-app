@@ -131,11 +131,6 @@ func (c *client) do(method, path string, form url.Values, htmx bool) response {
 
 func (c *client) get(path string) response { c.a.t.Helper(); return c.do("GET", path, nil, false) }
 
-func (c *client) post(path string, form url.Values) response {
-	c.a.t.Helper()
-	return c.do("POST", path, form, false)
-}
-
 // join creates a player through the real endpoint and returns the response
 func (c *client) join(name string) response {
 	c.a.t.Helper()

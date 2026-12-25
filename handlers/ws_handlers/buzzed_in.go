@@ -12,11 +12,6 @@ import (
 
 var buzzedInWS = shared.NewWebsocketStore()
 
-type buzzedInPlayer struct {
-	Name string
-	Time string
-}
-
 func renderBuzzedIn(w io.Writer) {
 	handlers.RenderComponent(w, "table-body.html", LeaderboardData{
 		TableId:      "buzzed-in",

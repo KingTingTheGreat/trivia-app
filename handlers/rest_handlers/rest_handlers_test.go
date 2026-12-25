@@ -1,7 +1,6 @@
 package rest_handlers
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -102,17 +101,6 @@ func formReq(method, target string, form url.Values, htmx bool) *http.Request {
 func withCookie(r *http.Request, token string) *http.Request {
 	r.AddCookie(&http.Cookie{Name: util.COOKIE_NAME, Value: token})
 	return r
-}
-
-// withPlayerCtx mimics middleware.UserInfo
-func withPlayerCtx(r *http.Request, token string) *http.Request {
-	p, ok := shared.PlayerStore.GetPlayer(token)
-	if !ok {
-		return r
-	}
-	ctx := context.WithValue(r.Context(), "token", token)
-	ctx = context.WithValue(ctx, "player", &p)
-	return r.WithContext(ctx)
 }
 
 func do(h http.HandlerFunc, r *http.Request) *httptest.ResponseRecorder {

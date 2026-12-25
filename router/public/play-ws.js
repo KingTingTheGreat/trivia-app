@@ -4,15 +4,7 @@ function handleWSCloseAndError() {
   document.getElementById("player-data").innerHTML =
     `<div class="m-8">${loading}</div>`;
   new Promise((resolve) => setTimeout(resolve, 500)).then(() => {
-    // console.log("reloading page after ws close/error");
-    // const name = window.location.pathname.split("/").pop();
-    // fetch(`/player?name=${name}`).then((res) => {
-    //   if (res.status === 200) {
-    //     window.location.reload();
-    //   } else {
     window.location.href = "/";
-    // }
-    // });
   });
 }
 
@@ -39,11 +31,6 @@ if (window.location.pathname.startsWith("/play")) {
     }
     handleWSCloseAndError();
   });
-
-  // document.addEventListener("htmx:wsError", () => {
-  //   console.log("ws error event");
-  //   handleWSCloseAndError();
-  // });
 
   document.addEventListener("htmx:wsOpen", (e) => {
     failedReconnects = 0;

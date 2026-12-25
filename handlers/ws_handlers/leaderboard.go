@@ -15,11 +15,6 @@ import (
 
 var leaderboardWS = shared.NewWebsocketStore()
 
-type leaderboardPlayer struct {
-	Name  string
-	Score string
-}
-
 type LeaderboardData struct {
 	TableId      string
 	Title        string

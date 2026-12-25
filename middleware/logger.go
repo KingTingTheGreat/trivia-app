@@ -3,7 +3,6 @@ package middleware
 import (
 	"log"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -13,10 +12,6 @@ func Logger(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 
-		if !strings.HasPrefix(r.URL.Path, "/public") {
-			log.Println(r.Method, r.URL, time.Since(start))
-		} else {
-			log.Println(r.Method, r.URL, time.Since(start))
-		}
+		log.Println(r.Method, r.URL, time.Since(start))
 	})
 }
