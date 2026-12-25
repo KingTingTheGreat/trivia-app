@@ -17,8 +17,26 @@ function handleWSCloseAndError() {
 }
 
 if (window.location.pathname.startsWith("/play")) {
-  document.addEventListener("htmx:wsClose", () => {
-    console.log("ws close event");
+  // htmx reconnects (with backoff) after these close codes: abnormal closure
+  // (dropped connection, phone asleep), service restart, try again later.
+  // a reconnect re-verifies the player (see wsOpen below) and the server
+  // sends the current screen. give up after a few failures in a row, e.g.
+  // if the player no longer exists.
+  const RECONNECT_CODES = [1006, 1012, 1013];
+  const MAX_RECONNECTS = 5;
+  let failedReconnects = 0;
+
+  document.addEventListener("htmx:wsClose", (e) => {
+    console.log("ws close event", e.detail.event.code);
+    if (
+      RECONNECT_CODES.includes(e.detail.event.code) &&
+      failedReconnects < MAX_RECONNECTS
+    ) {
+      failedReconnects++;
+      document.getElementById("player-data").innerHTML =
+        `<div class="m-8">${loading}</div>`;
+      return;
+    }
     handleWSCloseAndError();
   });
 
@@ -28,6 +46,7 @@ if (window.location.pathname.startsWith("/play")) {
   // });
 
   document.addEventListener("htmx:wsOpen", (e) => {
+    failedReconnects = 0;
     e.detail.event.currentTarget.send(
       JSON.stringify({
         name: "",
