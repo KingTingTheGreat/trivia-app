@@ -162,17 +162,7 @@ func RemovePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	player, ok := shared.PlayerStore.GetPlayer(token)
-	if !ok {
-		dlog.DLog("invalid name and token 2")
-		util.InputError(w, r, util.NOT_FOUND)
-		return
-	}
-
-	if player.Websocket != nil {
-		player.WsClose <- true
-	}
-
+	// deleting the player also closes their websocket
 	dlog.DLog("deleting player")
 	shared.PlayerStore.DeletePlayer(token)
 
