@@ -158,6 +158,23 @@ func TestJoinFlow(t *testing.T) {
 			t.Errorf("rejoin created a new player (%d -> %d)", before, after)
 		}
 	})
+	t.Run("rejoining with a different spelling lands on the stored name", func(t *testing.T) {
+		before := len(a.playerNames())
+		for _, typed := range []string{"ALICE", "alice", "aLiCe", "  alice  "} {
+			res := c.join(typed)
+			if got := res.Header.Get("HX-Location"); got != "/play/Alice" {
+				t.Fatalf("join(%q): HX-Location = %q, want /play/Alice", typed, got)
+			}
+			// the page they are sent to must load instead of bouncing home
+			page := c.get("/play/Alice")
+			if page.Code != 200 || !strings.Contains(page.Body, "Hi Alice!") {
+				t.Fatalf("join(%q): /play/Alice gave %d %q", typed, page.Code, page.Body)
+			}
+		}
+		if after := len(a.playerNames()); after != before {
+			t.Errorf("rejoin created a new player (%d -> %d)", before, after)
+		}
+	})
 	t.Run("a browser that already has a player can add a second one", func(t *testing.T) {
 		// c owns "Alice". Joining "Dave" from the same browser creates a second player
 		res := c.join("Dave")

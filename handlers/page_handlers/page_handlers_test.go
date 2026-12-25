@@ -124,6 +124,13 @@ func assertRedirectHome(t *testing.T, w *httptest.ResponseRecorder) {
 	}
 }
 
+func assertRedirectTo(t *testing.T, w *httptest.ResponseRecorder, want string) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
+		t.Errorf("status %d Location %q, want 303 to %s", w.Code, w.Header().Get("Location"), want)
+	}
+}
+
 func TestPlay_RedirectsWithoutPlayer(t *testing.T) {
 	resetStore(t)
 	assertRedirectHome(t, serve(Play, playReq(t, "alice", false, "")))
@@ -133,10 +140,10 @@ func TestPlay_RedirectsOnNameMismatch(t *testing.T) {
 	resetStore(t)
 	tok := addPlayer(t, "alice")
 	addPlayer(t, "bob")
-	// alice's token must not open bob's buzzer page
-	assertRedirectHome(t, serve(Play, playReq(t, "bob", true, tok)))
-	// names are case sensitive here
-	assertRedirectHome(t, serve(Play, playReq(t, "ALICE", true, tok)))
+	// alice's token must not open bob's buzzer page; it is sent to its own
+	assertRedirectTo(t, serve(Play, playReq(t, "bob", true, tok)), "/play/alice")
+	// a different spelling of the player's own name is sent to the stored spelling
+	assertRedirectTo(t, serve(Play, playReq(t, "ALICE", true, tok)), "/play/alice")
 }
 
 func TestPlay_HTMXRedirectUsesHeader(t *testing.T) {

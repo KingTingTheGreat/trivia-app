@@ -57,7 +57,9 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 		player, ok := shared.PlayerStore.GetPlayer(token)
 		if ok && player.CleanName == util.CleanName(playerName) {
 			dlog.DLog("SESSION RECOVERED")
-			util.Redirect(w, r, "/play/"+url.PathEscape(playerName))
+			// redirect to the stored spelling, not the typed one: the play page and the
+			// websocket verification compare names exactly, so "ALICE" would bounce home
+			util.Redirect(w, r, "/play/"+url.PathEscape(player.Name))
 			return
 		}
 	}

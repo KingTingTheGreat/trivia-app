@@ -307,8 +307,9 @@ func TestPostNewPlayer_SessionRecovery(t *testing.T) {
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("name %q: status = %d, want 303", name, w.Code)
 		}
-		if loc := w.Header().Get("Location"); loc != "/play/"+name {
-			t.Errorf("name %q: Location = %q", name, loc)
+		// always the stored spelling ("alice"), whatever was typed
+		if loc := w.Header().Get("Location"); loc != "/play/alice" {
+			t.Errorf("name %q: Location = %q, want /play/alice", name, loc)
 		}
 		if tokenCookie(w) != nil {
 			t.Errorf("name %q: a recovered session must not get a new cookie", name)

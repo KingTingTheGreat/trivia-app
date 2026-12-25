@@ -515,9 +515,11 @@ func TestJoinFlow(t *testing.T) {
 		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
 			t.Errorf("anonymous: %d Location=%q", resp.StatusCode, resp.Header.Get("Location"))
 		}
-		other := join(t, uniqueName("other"))
+		// someone else's cookie is sent to their own page, never shown this one
+		otherName := uniqueName("other")
+		other := join(t, otherName)
 		resp, _ = other.do(t, "GET", "/play/"+name, nil)
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/play/"+otherName {
 			t.Errorf("someone else's cookie: %d Location=%q", resp.StatusCode, resp.Header.Get("Location"))
 		}
 	})
@@ -531,6 +533,25 @@ func TestJoinFlow(t *testing.T) {
 		if c.token() != before {
 			t.Errorf("token changed on session recovery")
 		}
+	})
+
+	t.Run("rejoining with a different spelling lands on the stored name and can connect", func(t *testing.T) {
+		before := c.token()
+		for _, typed := range []string{strings.ToUpper(name), " " + strings.ToLower(name) + " "} {
+			resp, _ := c.do(t, "POST", "/player", url.Values{"name": {typed}})
+			if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/play/"+name {
+				t.Fatalf("typed %q: got %d Location=%q, want /play/%s", typed, resp.StatusCode, resp.Header.Get("Location"), name)
+			}
+		}
+		if c.token() != before {
+			t.Errorf("token changed on session recovery")
+		}
+		resp, body := c.do(t, "GET", "/play/"+name, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Hi "+name+"!") {
+			t.Fatalf("play page: %d %q", resp.StatusCode, body)
+		}
+		conn := connectPlayer(t, c, name)
+		readUntil(t, conn, "buzzer after the respelled rejoin", contains("BUZZ IN"))
 	})
 
 	t.Run("name taken by someone else is rejected", func(t *testing.T) {

@@ -1,6 +1,7 @@
 package page_handlers
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"trivia-app/handlers"
@@ -18,7 +19,11 @@ func Play(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	player, ok := ctx.Value("player").(*shared.Player)
-	if !ok || player.Name != name {
+	if ok && player.Name != name {
+		log.Println("redirecting to exact name", player.Name)
+		util.Redirect(w, r, fmt.Sprintf("/play/%s", player.Name))
+		return
+	} else if !ok || player.CleanName != util.CleanName(name) {
 		log.Println("player does not exist")
 		util.Redirect(w, r, "/")
 		return
