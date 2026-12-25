@@ -1,7 +1,6 @@
 package rest_handlers
 
 import (
-	"bytes"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,8 +9,6 @@ import (
 	"trivia-app/handlers"
 	"trivia-app/shared"
 	"trivia-app/util"
-
-	"github.com/gorilla/websocket"
 )
 
 func GetPlayer(w http.ResponseWriter, r *http.Request) {
@@ -127,21 +124,8 @@ func UpdatePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go func() { shared.LeaderboardChan <- true }()
-	go func() {
-		player, ok := shared.PlayerStore.GetPlayer(token)
-		if !ok {
-			return
-		}
-
-		var buf bytes.Buffer
-		handlers.RenderComponent(&buf, "player-data.html", handlers.Play{Ready: player.ButtonReady, Score: player.Score, ButtonColor: player.ButtonColor})
-		if player.Websocket != nil {
-			err := player.Websocket.WriteMessage(websocket.TextMessage, buf.Bytes())
-			if err != nil {
-				player.WsClose <- true
-			}
-		}
-	}()
+	// the store writes to the player's websocket, so there is only ever one writer
+	shared.PlayerStore.UpdatePlayerScreen(token)
 
 	util.Success(w, r)
 }
