@@ -35,7 +35,7 @@ func RenderComponent(w io.Writer, filename string, data any) {
 	// parse component
 	tmpl := template.Must(template.ParseFS(views.Components, "components/*.html"))
 
-	err := tmpl.ExecuteTemplate(w, strings.TrimRight(filename, ".html"), data)
+	err := tmpl.ExecuteTemplate(w, strings.TrimSuffix(filename, ".html"), data)
 	if err != nil {
 		dlog.DLog("error rendering component")
 		dlog.DLog(err)
