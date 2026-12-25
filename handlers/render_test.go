@@ -5,12 +5,15 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"trivia-app/handlers"
 	"trivia-app/handlers/page_handlers"
 	"trivia-app/handlers/ws_handlers"
+	"trivia-app/util"
 	"trivia-app/views"
 )
 
@@ -315,6 +318,58 @@ func TestRenderTemplate_EscapesData(t *testing.T) {
 	if strings.Contains(w.Body.String(), "<script>x</script>") {
 		t.Errorf("name must be escaped")
 	}
+}
+
+func TestRenderTemplate_UnknownPageIs500(t *testing.T) {
+	w := httptest.NewRecorder()
+	handlers.RenderTemplate(w, "nope.html", nil)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
+	}
+}
+
+// a template that fails mid-render must not leak the half-rendered page
+func TestRenderTemplate_ExecuteErrorIs500WithNoPartialBody(t *testing.T) {
+	w := httptest.NewRecorder()
+	// join.html reads .URL and .QRCode; a type with neither fails after the layout head is written
+	handlers.RenderTemplate(w, "join.html", struct{ Wrong int }{1})
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "<!doctype") || strings.Contains(w.Body.String(), "<html") {
+		t.Errorf("partial page leaked into the error response: %q", w.Body.String())
+	}
+}
+
+func TestRenderComponent_ExecuteErrorWritesNothing(t *testing.T) {
+	var buf bytes.Buffer
+	handlers.RenderComponent(&buf, "table-body.html", struct{ Wrong int }{1})
+	if buf.Len() != 0 {
+		t.Errorf("wrote %q on error, want nothing", buf.String())
+	}
+}
+
+func TestRenderTemplate_SetsHTMLContentType(t *testing.T) {
+	w := httptest.NewRecorder()
+	handlers.RenderTemplate(w, "home.html", page_handlers.HomeData{})
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+}
+
+func TestRenderTemplate_ConcurrentUse(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w := httptest.NewRecorder()
+			handlers.RenderTemplate(w, "home.html", page_handlers.HomeData{Name: "x"})
+			var b bytes.Buffer
+			handlers.RenderComponent(&b, "error-message.html", util.ErrorData{Error: "e"})
+		}()
+	}
+	wg.Wait()
 }
 
 // ---------------------------------------------------------------- QR code

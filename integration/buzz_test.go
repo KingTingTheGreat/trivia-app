@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"github.com/gorilla/websocket"
 	"net/url"
 	"strings"
 	"sync"
@@ -155,7 +156,10 @@ func TestVerificationRejections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := a.dial("/buzz", owner.client.cookies())
 			tt.send(w)
-			w.expectClosed(3 * time.Second)
+			// 1008 tells the page to go home instead of retrying like it does for a dropped connection
+			if ce := w.expectClosed(3 * time.Second); ce == nil || ce.Code != websocket.ClosePolicyViolation {
+				t.Errorf("closed with %v, want close code %d", ce, websocket.ClosePolicyViolation)
+			}
 		})
 	}
 

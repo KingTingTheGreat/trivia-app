@@ -780,13 +780,13 @@ func TestRejectedConnections(t *testing.T) {
 	t.Run("verification for a different player closes the connection", func(t *testing.T) {
 		conn := dialWS(t, c, "/buzz")
 		conn.WriteMessage(websocket.TextMessage, wsMsg("", playURL("somebodyelse")))
-		expectClosed(t, conn, "mismatched verification")
+		requirePolicyViolation(t, expectClosed(t, conn, "mismatched verification"))
 	})
 
 	t.Run("garbage first message closes the connection", func(t *testing.T) {
 		conn := dialWS(t, c, "/buzz")
 		conn.WriteMessage(websocket.TextMessage, []byte("not json"))
-		expectClosed(t, conn, "garbage verification")
+		requirePolicyViolation(t, expectClosed(t, conn, "garbage verification"))
 	})
 
 	t.Run("buzzing as another player does nothing", func(t *testing.T) {
@@ -970,5 +970,14 @@ func TestAdminQueryStringPasswordRejected(t *testing.T) {
 	resp, body := newClient().do(t, "DELETE", "/auth/player?"+q.Encode(), nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("got %d %q, want 401", resp.StatusCode, body)
+	}
+}
+
+// a rejected verification must close with 1008 so the page goes home instead of retrying
+func requirePolicyViolation(t *testing.T, err error) {
+	t.Helper()
+	var ce *websocket.CloseError
+	if !errors.As(err, &ce) || ce.Code != websocket.ClosePolicyViolation {
+		t.Errorf("closed with %v, want close code %d (policy violation)", err, websocket.ClosePolicyViolation)
 	}
 }

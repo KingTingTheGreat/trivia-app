@@ -21,6 +21,12 @@ func parseName(urlString string) string {
 	return name
 }
 
+// rejectWS tells the client its verification failed with a policy-violation close code, which
+// the page treats as final instead of retrying like it does for a dropped connection (1006).
+func rejectWS(conn *websocket.Conn, reason string) {
+	util.CloseWS(conn, websocket.ClosePolicyViolation, reason)
+}
+
 func BuzzWS(w http.ResponseWriter, r *http.Request) {
 	dlog.DLog("web socket")
 
@@ -78,12 +84,14 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	body, err := util.ParseWSMsg(p)
 	if err != nil {
 		dlog.DLog("error decoding message from websocket", string(p))
+		rejectWS(conn, "bad verification message")
 		return
 	}
 
 	name := parseName(body.Headers.Url)
 	if player.Name != name {
 		dlog.DLog("name and token do not match", name, token)
+		rejectWS(conn, "name does not match player")
 		return
 	}
 
@@ -91,6 +99,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 	err = shared.PlayerStore.SetPlayerWS(token, conn, false)
 	if err != nil {
 		dlog.DLog("race condition!!!")
+		rejectWS(conn, "player no longer exists")
 		return
 	}
 
