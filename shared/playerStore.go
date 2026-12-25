@@ -98,7 +98,7 @@ func (ps *playerStore) Start() {
 				input.c <- errors.New("invalid token or name")
 			} else if !player.BuzzedIn.IsZero() {
 				dlog.DLog("already buzzed in")
-				input.c <- nil
+				input.c <- errors.New("already buzzed in")
 			} else {
 				player.BuzzedIn = time.Now()
 				player.ButtonReady = false

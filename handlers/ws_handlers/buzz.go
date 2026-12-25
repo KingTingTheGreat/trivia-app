@@ -131,7 +131,7 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 				go func() { shared.BuzzedInChan <- true }()
 				continue
 			}
-			dlog.DLog(name, "failed to buzz")
+			dlog.DLog(name, "failed to buzz", err)
 		}
 	}
 

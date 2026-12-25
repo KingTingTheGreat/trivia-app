@@ -1,8 +1,0 @@
-{{ define "content" }}
-<main class="flex flex-col items-center justify-center h-dvh bg-blue-200">
-  <h1 class="text-3xl text-center">Hi {{ .Name }}!</h1>
-  <form hx-post="/buzz?name={{.Name}}" hx-swap="none">
-    <div id="target">{{ block "buzz-button" . }}{{ end }}</div>
-  </form>
-</main>
-{{ end }}
