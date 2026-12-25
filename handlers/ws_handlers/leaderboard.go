@@ -10,8 +10,7 @@ import (
 	"trivia-app/dlog"
 	"trivia-app/handlers"
 	"trivia-app/shared"
-
-	"github.com/gorilla/websocket"
+	"trivia-app/util"
 )
 
 var leaderboardWS = shared.NewWebsocketStore()
@@ -63,12 +62,10 @@ func LeaderboardWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	leaderboardWS.InsertConn(conn)
-
-	// write current state (this is for reconnections)
+	// send current state (this is for reconnections), then register for broadcasts
 	var buf bytes.Buffer
 	renderLeaderboard(&buf)
-	conn.WriteMessage(websocket.TextMessage, buf.Bytes())
+	leaderboardWS.InsertConn(conn, buf.Bytes())
 
 	go leaderboardWS.KeepAlive(conn)
 }
@@ -109,16 +106,9 @@ func MakeLeaderboard() []TableRow {
 }
 
 func BroadcastLeaderboard() {
-	var buf bytes.Buffer
 	for range shared.LeaderboardChan {
-		now := time.Now()
-		for time.Since(now) < 50*time.Millisecond {
-			select {
-			case <-shared.LeaderboardChan:
-			default:
-				break
-			}
-		}
+		var buf bytes.Buffer
+		util.Coalesce(shared.LeaderboardChan, 50*time.Millisecond)
 		renderLeaderboard(&buf)
 		leaderboardWS.WriteToAll(buf.Bytes())
 	}

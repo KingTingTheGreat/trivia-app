@@ -8,8 +8,7 @@ import (
 	"trivia-app/dlog"
 	"trivia-app/handlers"
 	"trivia-app/shared"
-
-	"github.com/gorilla/websocket"
+	"trivia-app/util"
 )
 
 var playerListWS = shared.NewWebsocketStore()
@@ -27,14 +26,12 @@ func PlayerListWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	playerListWS.InsertConn(conn)
-
-	// write current state (this is for reconnections)
+	// send current state (this is for reconnections), then register for broadcasts
 	var buf bytes.Buffer
 	handlers.RenderComponent(&buf, "playerlist-dropdown.html", PlayerListData{
 		PlayerList: AllPlayerNames(),
 	})
-	conn.WriteMessage(websocket.TextMessage, buf.Bytes())
+	playerListWS.InsertConn(conn, buf.Bytes())
 
 	go playerListWS.KeepAlive(conn)
 }
@@ -51,16 +48,9 @@ func AllPlayerNames() []string {
 }
 
 func BroadcastPlayerList() {
-	var buf bytes.Buffer
 	for range shared.PlayerListChan {
-		now := time.Now()
-		for time.Since(now) < 50*time.Millisecond {
-			select {
-			case <-shared.PlayerListChan:
-			default:
-				break
-			}
-		}
+		var buf bytes.Buffer
+		util.Coalesce(shared.PlayerListChan, 50*time.Millisecond)
 		dlog.DLog("player list chan", AllPlayerNames())
 		handlers.RenderComponent(&buf, "playerlist-dropdown.html", PlayerListData{
 			PlayerList: AllPlayerNames(),

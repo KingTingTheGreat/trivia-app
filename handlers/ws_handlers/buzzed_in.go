@@ -8,8 +8,6 @@ import (
 	"trivia-app/dlog"
 	"trivia-app/handlers"
 	"trivia-app/shared"
-
-	"github.com/gorilla/websocket"
 )
 
 var buzzedInWS = shared.NewWebsocketStore()
@@ -37,12 +35,10 @@ func BuzzedInWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buzzedInWS.InsertConn(conn)
-
-	// write current state (this is for reconnections)
+	// send current state (this is for reconnections), then register for broadcasts
 	var buf bytes.Buffer
 	renderBuzzedIn(&buf)
-	conn.WriteMessage(websocket.TextMessage, buf.Bytes())
+	buzzedInWS.InsertConn(conn, buf.Bytes())
 
 	go buzzedInWS.KeepAlive(conn)
 }
@@ -84,9 +80,9 @@ func MakeBuzzedIn() []TableRow {
 }
 
 func BroadcastBuzzedIn() {
-	var buf bytes.Buffer
 	for range shared.BuzzedInChan {
 		dlog.DLog("buzzed in chan")
+		var buf bytes.Buffer
 		renderBuzzedIn(&buf)
 		buzzedInWS.WriteToAll(buf.Bytes())
 	}

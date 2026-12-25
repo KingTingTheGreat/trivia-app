@@ -3,9 +3,7 @@ package shared
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"reflect"
-	"sync"
 	"time"
 	"trivia-app/dlog"
 	"trivia-app/handlers"
@@ -24,7 +22,6 @@ type Player struct {
 	LastUpdate  time.Time
 	BuzzedIn    time.Time
 	Websocket   *websocket.Conn
-	WsClose     chan bool
 }
 
 type UpdatePlayer struct {
@@ -34,7 +31,6 @@ type UpdatePlayer struct {
 }
 
 type playerStore struct {
-	mu          sync.RWMutex
 	playerData  map[string]Player
 	playerNames map[string]string
 
@@ -73,6 +69,10 @@ type UpdateWS struct {
 	ws     *websocket.Conn
 	setNil bool
 	e      chan<- error
+}
+type ZeroOne struct {
+	token string
+	e     chan<- error
 }
 type DeleteOne struct {
 	token string
@@ -133,7 +133,6 @@ func (ps *playerStore) Start() {
 					LastUpdate:  time.Now(),
 					BuzzedIn:    time.Time{},
 					Websocket:   nil,
-					WsClose:     make(chan bool, 1),
 				}
 
 				ps.playerData[token] = player
@@ -144,7 +143,6 @@ func (ps *playerStore) Start() {
 			}
 
 		case ReadOne:
-			fmt.Println("getting data for player", input.token)
 			p := ps.playerData[input.token]
 			input.c <- p
 
@@ -181,6 +179,20 @@ func (ps *playerStore) Start() {
 
 			input.e <- nil
 
+		case ZeroOne:
+			player, ok := ps.playerData[input.token]
+			if !ok {
+				dlog.DLog("player not found")
+				input.e <- errors.New("player not found")
+				continue
+			}
+
+			player.Score = 0
+			player.LastUpdate = time.Now()
+			ps.playerData[input.token] = player
+
+			input.e <- nil
+
 		case UpdateWS:
 			var player Player
 			var ok bool
@@ -198,8 +210,7 @@ func (ps *playerStore) Start() {
 				dlog.DLog("updating player with new websocket", player.Name)
 				if player.Websocket != nil {
 					// TODO close websocket here instead of goroutine. goroutine will not work
-					player.Websocket.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4000, "replaced"), time.Now().Add(time.Second))
-					player.Websocket.Close()
+					util.CloseWS(player.Websocket, 4000, "replaced")
 				}
 
 				player.Websocket = input.ws
@@ -217,7 +228,7 @@ func (ps *playerStore) Start() {
 			}
 
 			if player.Websocket != nil {
-				go func() { player.WsClose <- true }()
+				util.CloseWS(player.Websocket, websocket.CloseNormalClosure, "removed")
 			}
 
 			dlog.DLog("deleting player from store", player.Name)
@@ -235,7 +246,7 @@ func (ps *playerStore) Start() {
 			handlers.RenderComponent(&buf, "player-data.html", handlers.Play{Ready: p.ButtonReady, Score: p.Score, ButtonColor: p.ButtonColor})
 
 			if p.Websocket != nil {
-				err := p.Websocket.WriteMessage(websocket.TextMessage, buf.Bytes())
+				err := util.WriteText(p.Websocket, buf.Bytes())
 				if err != nil {
 					dlog.DLog("error updating player websocket", p.Name, err)
 				}
@@ -257,11 +268,11 @@ func (ps *playerStore) Start() {
 
 				// send message to websocket/client
 				if player.Websocket != nil {
-					err := player.Websocket.WriteMessage(websocket.TextMessage, buf.Bytes())
-					// TODO: FIX THIS ERROR HANDLING. probably causes error with wshandler if ws already closed
+					err := util.WriteText(player.Websocket, buf.Bytes())
 					if err != nil {
+						// closing makes the handler's read loop exit, which clears the player's websocket
 						dlog.DLog("error reseting buzzer")
-						go func() { player.WsClose <- true }()
+						util.CloseWS(player.Websocket, websocket.CloseGoingAway, "write failed")
 					}
 				} else {
 					dlog.DLog("websocket is nil")
@@ -273,7 +284,9 @@ func (ps *playerStore) Start() {
 		case ResetGame:
 			// close websocket connections
 			for _, player := range ps.playerData {
-				go func() { player.WsClose <- true }()
+				if player.Websocket != nil {
+					util.CloseWS(player.Websocket, websocket.CloseNormalClosure, "game reset")
+				}
 			}
 
 			// reset player data and names/tokens
@@ -330,23 +343,11 @@ func (ps *playerStore) PutPlayer(token string, updates UpdatePlayer) error {
 // updates an existing player's score to 0
 func (ps *playerStore) ZeroPlayer(token string) error {
 	dlog.DLog("ZeroPlayer()")
-	defer dlog.DLog("leaving ZeroPlayer()")
-	ps.mu.Lock()
-	defer ps.mu.Unlock()
 
-	var player Player
-	var ok bool
-	// check this player exists
-	if player, ok = ps.playerData[token]; !ok {
-		dlog.DLog("player not found")
-		return errors.New("player not found")
-	}
+	e := make(chan error)
+	ps.actionChan <- ZeroOne{token, e}
 
-	player.Score = 0
-	player.LastUpdate = time.Now()
-	ps.playerData[token] = player
-
-	return nil
+	return <-e
 }
 
 // only nils if ws is the current websocket connection and setNil is true
@@ -414,7 +415,6 @@ func (ps *playerStore) ResetGame() {
 }
 
 var PlayerStore playerStore = playerStore{
-	mu:          sync.RWMutex{},
 	playerData:  make(map[string]Player),
 	playerNames: make(map[string]string),
 
