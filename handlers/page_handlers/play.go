@@ -9,8 +9,7 @@ import (
 )
 
 type PlayData struct {
-	Name  string
-	Ready bool
+	Name string
 }
 
 func Play(w http.ResponseWriter, r *http.Request) {
@@ -25,16 +24,6 @@ func Play(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := PlayData{
-		Name:  name,
-		Ready: player.ButtonReady,
-	}
-
 	log.Println("name", name)
-	if shared.ReactiveBuzzers() {
-		handlers.RenderTemplate(w, "play-reactive.html", data)
-	} else {
-		data.Ready = true
-		handlers.RenderTemplate(w, "play-nonreactive.html", data)
-	}
+	handlers.RenderTemplate(w, "play.html", PlayData{Name: name})
 }

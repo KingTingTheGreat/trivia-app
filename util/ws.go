@@ -59,14 +59,19 @@ type WSMsg struct {
 // gorilla only processes control frames inside ReadMessage. Call the returned
 // function to stop the heartbeat goroutine; it does not close conn.
 func StartHeartbeat(conn *websocket.Conn) (stop func()) {
-	conn.SetReadDeadline(time.Now().Add(PONG_WAIT))
+	return startHeartbeat(conn, PING_EVERY, PONG_WAIT)
+}
+
+// startHeartbeat is StartHeartbeat with configurable timings, so tests don't have to wait 15s.
+func startHeartbeat(conn *websocket.Conn, pingEvery, pongWait time.Duration) (stop func()) {
+	conn.SetReadDeadline(time.Now().Add(pongWait))
 	conn.SetPongHandler(func(string) error {
-		return conn.SetReadDeadline(time.Now().Add(PONG_WAIT))
+		return conn.SetReadDeadline(time.Now().Add(pongWait))
 	})
 
 	done := make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(PING_EVERY)
+		ticker := time.NewTicker(pingEvery)
 		defer ticker.Stop()
 		for {
 			select {

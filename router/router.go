@@ -7,7 +7,6 @@ import (
 	"trivia-app/handlers/page_handlers"
 	"trivia-app/handlers/rest_handlers"
 	"trivia-app/handlers/ws_handlers"
-	"trivia-app/shared"
 )
 
 //go:embed public/*
@@ -34,11 +33,7 @@ func Router() *http.ServeMux {
 	// player flow, create and buzz
 	router.HandleFunc("GET /player", rest_handlers.GetPlayer)
 	router.HandleFunc("POST /player", rest_handlers.PostNewPlayer)
-	if shared.ReactiveBuzzers() {
-		router.HandleFunc("/buzz", ws_handlers.BuzzWS)
-	} else {
-		router.HandleFunc("POST /buzz", rest_handlers.Buzz)
-	}
+	router.HandleFunc("/buzz", ws_handlers.BuzzWS)
 
 	// game controls
 	router.HandleFunc("GET /admin", page_handlers.Admin)
