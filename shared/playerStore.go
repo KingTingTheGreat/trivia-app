@@ -112,7 +112,7 @@ func (ps *playerStore) Start() {
 			if input.name == "" {
 				input.e <- errors.New("no player name provided")
 			} else if util.HasInvalidChar(name) {
-				input.e <- errors.New("name can only contain characters a-Z, 0-9, -, and _")
+				input.e <- errors.New(util.NAME_RULE)
 			} else if ps.playerNames[name] != "" {
 				input.e <- errors.New("a player with this name already exists")
 			} else {

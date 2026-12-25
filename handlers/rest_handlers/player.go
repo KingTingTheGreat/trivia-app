@@ -46,7 +46,7 @@ func PostNewPlayer(w http.ResponseWriter, r *http.Request) {
 		dlog.DLog("invalid char", playerName)
 
 		handlers.RenderComponent(w, "error-message.html", util.ErrorData{
-			Error: "name can only contain characters a-Z, 0-9, -, and _",
+			Error: util.NAME_RULE,
 		})
 		return
 	}

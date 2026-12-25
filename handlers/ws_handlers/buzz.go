@@ -14,7 +14,7 @@ import (
 
 func parseName(urlString string) string {
 	urlSplit := strings.Split(urlString, "/")
-	name, err := url.QueryUnescape(urlSplit[len(urlSplit)-1])
+	name, err := url.PathUnescape(urlSplit[len(urlSplit)-1])
 	if err != nil {
 		return ""
 	}
