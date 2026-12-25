@@ -137,12 +137,8 @@ func websocketHandler(conn *websocket.Conn, token string, playerRef *shared.Play
 
 	go readFunc()
 
-	select {
-	case <-player.WsClose:
-		dlog.DLog("wsclose chan")
-		return
-	case <-killChan:
-		dlog.DLog("kill chan")
-		return
-	}
+	// the player store closes conn to kick the player (removed, replaced, failed write),
+	// which makes readFunc fail and signal killChan
+	<-killChan
+	dlog.DLog("kill chan")
 }
